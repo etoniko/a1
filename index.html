@@ -3,181 +3,6 @@
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="minimal-ui, width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <!-- Favicon -->
-    <link id="favicon" rel="icon" type="image/png" data-static-src="/favicon.png">
-    <link rel="apple-touch-icon" data-static-src="/favicon.png">
-    <script>
-    (function () {
-      var nativeFetch = window.fetch.bind(window);
-      var apiRequestSequence = 0;
-      window.fetch = function (input, init) {
-        var isRequest = typeof Request !== "undefined" && input instanceof Request;
-        var requestUrl = isRequest ? input.url : String(input);
-        var parsed;
-        try {
-          parsed = new URL(requestUrl, location.href);
-        } catch (e) {
-          return nativeFetch(input, init);
-        }
-        var skinAsset = /\/(?:skins|stickers)\//i.test(parsed.pathname);
-        if (parsed.hostname !== "api.agar.su" && !skinAsset) return nativeFetch(input, init);
-        var options = Object.assign({}, init || {}, { cache: "no-store" });
-        var method = String(options.method || (isRequest ? input.method : "GET")).toUpperCase();
-        if (method === "GET" || method === "HEAD") {
-          parsed.searchParams.set("_nocache", Date.now() + "-" + (++apiRequestSequence));
-          input = isRequest ? new Request(parsed.href, input) : parsed.href;
-        }
-        return nativeFetch(input, options);
-      };
-      var CACHE = "agarsu-static-v1";
-      var mem = new Map();
-      var STATIC = /\.(?:png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|css)(?:$|[?#])/i;
-      function absUrl(url, base) {
-        return new URL(url, base || location.href).href;
-      }
-      function shouldCache(url, base) {
-        try {
-          var u = new URL(url, base || location.href);
-          if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-          if (u.hostname === "api.agar.su" || /\/(?:skins|stickers)\//i.test(u.pathname)) return false;
-          var hostOk = u.hostname === location.hostname || u.hostname === "agar.su" || u.hostname === "www.agar.su" || u.hostname === "xn--80aaiv4ak.xn--p1ai" || u.hostname === "www.xn--80aaiv4ak.xn--p1ai";
-          return hostOk && STATIC.test(u.pathname);
-        } catch (e) {
-          return false;
-        }
-      }
-      function loadStatic(url, base) {
-        var abs = absUrl(url, base);
-        if (mem.has(abs)) return mem.get(abs);
-        var job = (window.caches && caches.open ? caches.open(CACHE) : Promise.resolve(null)).then(function (cache) {
-          var fromNet = function () {
-            return fetch(abs).then(function (res) {
-              if (!res.ok) throw new Error("static " + res.status);
-              var copy = res.clone();
-              return res.blob().then(function (blob) {
-                if (!blob || !blob.size) throw new Error("empty");
-                if (cache) cache.put(abs, copy).catch(function () {});
-                return URL.createObjectURL(blob);
-              });
-            });
-          };
-          if (!cache) return fromNet();
-          return cache.match(abs).then(function (hit) {
-            if (!hit) return fromNet();
-            return hit.blob().then(function (blob) {
-              if (!blob || !blob.size) return fromNet();
-              return URL.createObjectURL(blob);
-            });
-          }).catch(fromNet);
-        });
-        mem.set(abs, job);
-        job.catch(function () { if (mem.get(abs) === job) mem.delete(abs); });
-        return job;
-      }
-      function rewriteCss(css, base) {
-        var re = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
-        var found = [];
-        var m;
-        while ((m = re.exec(css))) {
-          var raw = m[2].trim();
-          if (/^(data:|blob:)/i.test(raw) || !shouldCache(raw, base) || found.indexOf(raw) !== -1) continue;
-          found.push(raw);
-        }
-        return Promise.all(found.map(function (raw) {
-          return loadStatic(raw, base).then(function (blob) { return [raw, blob]; }).catch(function () { return null; });
-        })).then(function (pairs) {
-          var out = css;
-          pairs.forEach(function (pair) {
-            if (!pair) return;
-            var escaped = pair[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            out = out.replace(new RegExp("url\\(\\s*(['\"]?)" + escaped + "\\1\\s*\\)", "g"), "url('" + pair[1] + "')");
-          });
-          return out;
-        });
-      }
-      function paint(el) {
-        var raw = el.getAttribute("data-static-src");
-        if (!raw || el.getAttribute("data-static-done") === raw) return;
-        el.setAttribute("data-static-done", raw);
-        loadStatic(raw).then(function (blob) {
-          if (el.getAttribute("data-static-done") !== raw) return;
-          var tag = el.tagName;
-          if (tag === "IMG" || tag === "SOURCE" || tag === "VIDEO" || tag === "AUDIO" || tag === "SCRIPT") el.src = blob;
-          else if (tag === "LINK") el.href = blob;
-          else el.style.backgroundImage = 'url("' + blob + '")';
-        }).catch(function () {
-          var tag = el.tagName;
-          if (tag === "IMG" || tag === "SOURCE") el.src = raw;
-          else if (tag === "LINK") el.href = raw;
-        });
-      }
-      function hydrate(root) {
-        if (!root || root.nodeType !== 1) return;
-        if (root.hasAttribute && root.hasAttribute("data-static-src")) paint(root);
-        if (root.querySelectorAll) root.querySelectorAll("[data-static-src]").forEach(paint);
-      }
-      window.agarsuStaticUrl = function (url, base) { return loadStatic(url, base); };
-      window.agarsuBootStyles = function () {
-        var css = document.getElementById("site-css");
-        if (css) {
-          rewriteCss(css.textContent, location.href).then(function (text) {
-            css.textContent = text;
-            css.disabled = false;
-          }).catch(function () { css.disabled = false; });
-        }
-        hydrate(document.documentElement);
-        var fonts = document.getElementById("site-fonts");
-        if (!fonts) return;
-        var href = fonts.getAttribute("data-href");
-        if (!href) return;
-        var base = absUrl(href);
-        loadStatic(href).then(function (blobUrl) {
-          return fetch(blobUrl).then(function (res) { return res.text(); });
-        }).then(function (text) {
-          return rewriteCss(text, base);
-        }).then(function (text) {
-          var style = document.createElement("style");
-          style.textContent = text;
-          fonts.replaceWith(style);
-        }).catch(function () {});
-        hydrate(document.documentElement);
-      };
-      new MutationObserver(function (list) {
-        list.forEach(function (rec) {
-          rec.addedNodes.forEach(function (node) { hydrate(node); });
-        });
-      }).observe(document.documentElement, { childList: true, subtree: true });
-      var imgSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
-      if (imgSrc && imgSrc.set) {
-        Object.defineProperty(HTMLImageElement.prototype, "src", {
-          configurable: true,
-          enumerable: true,
-          get: function () { return imgSrc.get.call(this); },
-          set: function (value) {
-            var img = this;
-            if (!shouldCache(value)) { imgSrc.set.call(img, value); return; }
-            loadStatic(value).then(function (blob) { imgSrc.set.call(img, blob); }).catch(function () { imgSrc.set.call(img, value); });
-          }
-        });
-      }
-      var bg = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "backgroundImage");
-      if (bg && bg.set) {
-        Object.defineProperty(CSSStyleDeclaration.prototype, "backgroundImage", {
-          configurable: true,
-          enumerable: true,
-          get: function () { return bg.get.call(this); },
-          set: function (value) {
-            var decl = this;
-            var match = String(value || "").match(/url\(\s*(['"]?)([^'")]+)\1\s*\)/);
-            if (!match || !shouldCache(match[2])) { bg.set.call(decl, value); return; }
-            loadStatic(match[2]).then(function (blob) {
-              bg.set.call(decl, String(value).replace(match[2], blob));
-            }).catch(function () { bg.set.call(decl, value); });
-          }
-        });
-      }
-    })();
-    </script>
     
     <!-- Основной SEO -->
     <title>Агарио</title>
@@ -186,7 +11,9 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="Агарио.рф">
     <meta name="theme-color" content="#1a1a2e">
-    
+        <!-- Favicon -->
+    <link id="favicon" rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="favicon.png">
     <!-- Canonical5 -->
     <link rel="canonical" href="https://xn--80aaiv4ak.xn--p1ai/">
     
@@ -224,8 +51,10 @@
     <!-- Permissions Policy (как было) -->
     <meta http-equiv="Permissions-Policy" content="microphone=(), camera=(), geolocation=(), display-capture=(), window-management=(), local-fonts=(), serial=(), usb=(), hid=(), bluetooth=()">  
     <!-- Шрифт -->
+    <link rel="preload" href="./fonts/Ubuntu-Bold.ttf" as="font" type="font/ttf" crossorigin>
+    
     <!-- Стили и скрипты -->
-    <style id="site-css" disabled>
+    <style>
 
 /* === mainui === */
 #mainui-app {
@@ -4275,7 +4104,6 @@ header#mainui-header.hidden {
     background-repeat: no-repeat;
 }
 </style>
-    <script>if (window.agarsuBootStyles) window.agarsuBootStyles();</script>
     <script>
 /**
  * Simple keyword antimat for a1.
@@ -4719,213 +4547,6 @@ function syncGamemodeUI(urlOrKey) {
     if (join) join.classList.toggle("is-in", key === "tournament");
 }
 
-(function () {
-    var blobUrls = new Map();
-    var inflight = new Map();
-    var idbPromise = null;
-    var cachePromise = null;
-    function resolveUrl(url) {
-        try { return new URL(url, location.href).href; } catch (e) { return String(url || ""); }
-    }
-    function bypassImageCache(url) {
-        try {
-            var parsed = new URL(url, location.href);
-            return parsed.hostname === "api.agar.su" || /\/(?:skins|stickers)\//i.test(parsed.pathname);
-        } catch (e) { return false; }
-    }
-    var noCacheSequence = 0;
-    function noCacheUrl(url) {
-        var parsed = new URL(resolveUrl(url));
-        if (!bypassImageCache(parsed.href)) return parsed.href;
-        parsed.searchParams.set("_nocache", Date.now() + "-" + (++noCacheSequence));
-        return parsed.href;
-    }
-    function openCache() {
-        if (cachePromise) return cachePromise;
-        try {
-            cachePromise = (typeof caches !== "undefined" && caches && caches.open)
-                ? caches.open("agarsu-img-v1").catch(function () { return null; })
-                : Promise.resolve(null);
-        } catch (e) {
-            cachePromise = Promise.resolve(null);
-        }
-        return cachePromise;
-    }
-    function openDb() {
-        if (idbPromise) return idbPromise;
-        idbPromise = new Promise(function (resolve) {
-            try {
-                if (typeof indexedDB === "undefined") { resolve(null); return; }
-                var req = indexedDB.open("agarsu-img", 1);
-                req.onupgradeneeded = function () {
-                    var db = req.result;
-                    if (!db.objectStoreNames.contains("blobs")) db.createObjectStore("blobs");
-                };
-                req.onsuccess = function () { resolve(req.result); };
-                req.onerror = function () { resolve(null); };
-            } catch (e) { resolve(null); }
-        });
-        return idbPromise;
-    }
-    function idbGet(key) {
-        return openDb().then(function (db) {
-            if (!db) return null;
-            return new Promise(function (resolve) {
-                try {
-                    var tx = db.transaction("blobs", "readonly");
-                    var req = tx.objectStore("blobs").get(key);
-                    req.onsuccess = function () {
-                        var row = req.result;
-                        var blob = row && row.blob instanceof Blob ? row.blob : null;
-                        resolve(blob && blob.size ? blob : null);
-                    };
-                    req.onerror = function () { resolve(null); };
-                } catch (e) { resolve(null); }
-            });
-        });
-    }
-    function idbPut(key, blob) {
-        return openDb().then(function (db) {
-            if (!db || !blob || !blob.size) return false;
-            return new Promise(function (resolve) {
-                try {
-                    var tx = db.transaction("blobs", "readwrite");
-                    tx.objectStore("blobs").put({ blob: blob, at: Date.now() }, key);
-                    tx.oncomplete = function () { resolve(true); };
-                    tx.onerror = function () { resolve(false); };
-                    tx.onabort = function () { resolve(false); };
-                } catch (e) { resolve(false); }
-            });
-        });
-    }
-    function clearCachedApiAndSkinImages() {
-        if (window.caches && caches.keys) {
-            caches.keys().then(function (names) {
-                if (names.indexOf("agarsu-img-v1") === -1) return;
-                return caches.open("agarsu-img-v1").then(function (store) {
-                    return store.keys().then(function (requests) {
-                        return Promise.all(requests.filter(function (request) {
-                            return bypassImageCache(request.url);
-                        }).map(function (request) {
-                            return store.delete(request);
-                        }));
-                    });
-                });
-            }).catch(function (error) { console.error("Clear cached API/skin images:", error); });
-        }
-        openDb().then(function (db) {
-            if (!db) return;
-            var tx = db.transaction("blobs", "readwrite");
-            var req = tx.objectStore("blobs").openCursor();
-            tx.onerror = function () { console.error("Clear cached API/skin images:", tx.error); };
-            req.onerror = function () { console.error("Clear cached API/skin images:", req.error); };
-            req.onsuccess = function () {
-                var cursor = req.result;
-                if (!cursor) return;
-                if (bypassImageCache(String(cursor.key))) cursor.delete();
-                cursor.continue();
-            };
-        }).catch(function (error) { console.error("Clear cached API/skin images:", error); });
-        blobUrls.forEach(function (url, key) {
-            if (!bypassImageCache(key)) return;
-            URL.revokeObjectURL(url);
-            blobUrls.delete(key);
-        });
-        inflight.forEach(function (_, key) {
-            if (bypassImageCache(key)) inflight.delete(key);
-        });
-    }
-    function blobUrl(key, blob) {
-        var prev = blobUrls.get(key);
-        if (prev) return prev;
-        var url = URL.createObjectURL(blob);
-        blobUrls.set(key, url);
-        return url;
-    }
-    function loadImage(url) {
-        var key = resolveUrl(url);
-        if (!/^https?:/i.test(key)) return Promise.resolve(key);
-        if (bypassImageCache(key)) return Promise.resolve(noCacheUrl(key));
-        var ready = blobUrls.get(key);
-        if (ready) return Promise.resolve(ready);
-        var pending = inflight.get(key);
-        if (pending) return pending;
-        var job = (async function () {
-            var stored = await idbGet(key);
-            if (stored) return blobUrl(key, stored);
-            try {
-                var store = await openCache();
-                if (store) {
-                    var cached = await store.match(key, { ignoreVary: true, ignoreSearch: true });
-                    if (cached) {
-                        var fromCache = await cached.blob().catch(function () { return null; });
-                        if (fromCache && fromCache.size) {
-                            idbPut(key, fromCache);
-                            return blobUrl(key, fromCache);
-                        }
-                        store.delete(key).catch(function () {});
-                    }
-                }
-            } catch (e) {}
-            var res = await fetch(key);
-            if (!res.ok) throw new Error("image fetch " + res.status);
-            var copy = res.clone();
-            var blob = await res.blob();
-            if (!blob || !blob.size) throw new Error("empty image");
-            var saved = await idbPut(key, blob);
-            if (!saved) {
-                openCache().then(function (store) {
-                    if (!store) return;
-                    try {
-                        var headers = new Headers(copy.headers);
-                        headers.delete("set-cookie");
-                        headers.delete("set-cookie2");
-                        headers.delete("vary");
-                        store.put(key, new Response(copy.body, {
-                            status: copy.status,
-                            statusText: copy.statusText,
-                            headers: headers
-                        })).catch(function () {});
-                    } catch (e) {}
-                }).catch(function () {});
-            }
-            return blobUrl(key, blob);
-        })();
-        inflight.set(key, job);
-        job.finally(function () {
-            if (inflight.get(key) === job) inflight.delete(key);
-        });
-        return job;
-    }
-    clearCachedApiAndSkinImages();
-    window.agarsuLoadImage = loadImage;
-    window.agarsuApplyImg = function (img, url) {
-        if (!img || !url) return;
-        var key = resolveUrl(url);
-        if (img.dataset && img.dataset.agarsuSrc === key && img.complete && img.naturalWidth && !bypassImageCache(key)) return;
-        if (img.dataset) img.dataset.agarsuSrc = key;
-        loadImage(key).then(function (src) {
-            if (img.dataset && img.dataset.agarsuSrc !== key) return;
-            if (img.src !== src) img.src = src;
-        }).catch(function () {});
-    };
-    window.agarsuApplyBg = function (el, url) {
-        if (!el) return;
-        if (!url) {
-            el.style.backgroundImage = "";
-            if (el.dataset) el.dataset.agarsuSrc = "";
-            return;
-        }
-        var key = resolveUrl(url);
-        if (el.dataset && el.dataset.agarsuSrc === key && el.style.backgroundImage && !bypassImageCache(key)) return;
-        if (el.dataset) el.dataset.agarsuSrc = key;
-        loadImage(key).then(function (src) {
-            if (el.dataset && el.dataset.agarsuSrc !== key) return;
-            el.style.backgroundImage = 'url("' + src + '")';
-        }).catch(function () {});
-    };
-})();
-
 class Vector2 {
     constructor(x, y) {
         this.x = x;
@@ -5006,8 +4627,12 @@ class Game {
         this._miniMapLastSpan = null;
         this.userNickName = null;
         this.skinMap = {};     // nick -> codeid
+        this.skinCache = {};   // codeid -> Image
+        this.skinLoading = {}; // чтобы не грузить 100 раз
         this.showStickers = true;
         this.stickerMap = {};
+        this.stickerCache = {};
+        this.stickerLoading = {};
         this.localStickerHeld = false;
         this.localStickerId = null;
         this._heldStickers = new Set();
@@ -5048,8 +4673,8 @@ class Game {
         this.ejectPressed = false;
         this.splitIcon = new Image();
         this.ejectIcon = new Image();
-        window.agarsuApplyImg(this.splitIcon, "https://agar.su/photo/split.png");
-        window.agarsuApplyImg(this.ejectIcon, "https://agar.su/photo/eject.png");
+        this.splitIcon.src = "https://agar.su/photo/split.png";
+        this.ejectIcon.src = "https://agar.su/photo/eject.png";
         this.timestamp = 0;
         // Управление
         this.isTyping = false;
@@ -5124,59 +4749,62 @@ class Game {
 	
 	async loadSkinList() {
     try {
-        const res = await fetch("https://api.agar.su/skinlist.txt", { cache: "no-store" });
-        if (!res.ok) throw new Error("skinlist " + res.status);
+        const res = await fetch("https://api.agar.su/skinlist.txt");
         const text = await res.text();
-        const map = {};
-        text.split(/\r?\n/).forEach(line => {
-            line = line.trim();
-            if (!line) return;
-            const [nick, code] = line.split(":");
-            if (!nick || !code) return;
-            const normalized = this.normalizeNick(nick);
-            if (normalized) map[normalized] = code.trim();
-        });
-        this.skinMap = map;
-        console.log("Skin list loaded:", Object.keys(map).length);
-        return map;
+
+text.split("\n").forEach(line => {
+    line = line.trim();
+    if (!line) return;
+
+    const [nick, code] = line.split(":");
+    if (!nick || !code) return;
+
+    const normalized = this.normalizeNick(nick);
+    if (!normalized) return;
+
+    this.skinMap[normalized] = code.trim();
+});
+
+
+        console.log("Skin list loaded:", Object.keys(this.skinMap).length);
     } catch (e) {
         console.error("Skin list load error", e);
-        return this.skinMap;
     }
 }
 
-getSkinForNick(nick, cell) {
+getSkinForNick(nick) {
     if (!nick) return null;
-    if (!cell) return null;
+
     const normalized = this.normalizeNick(nick);
-    const code = normalized && this.skinMap[normalized];
-    if (!code) {
-        cell._skinImageCode = null;
-        cell._skinImage = null;
-        return null;
-    }
-    if (cell._skinImageCode !== code) {
-        const img = new Image();
-        cell._skinImageCode = code;
-        cell._skinImage = img;
-        const skinUrl = "https://api.agar.su/skins/" + encodeURIComponent(code) + ".png";
-        window.agarsuLoadImage(skinUrl).then((src) => {
-            if (cell._skinImageCode === code && cell._skinImage === img) img.src = src;
-        }).catch((error) => {
-            if (cell._skinImage === img) cell._skinImage = null;
-            console.error("Skin image load error", error);
-        });
-    }
-    const image = cell._skinImage;
-    return image && image.complete && image.naturalWidth ? image : null;
+    if (!normalized) return null;
+
+    const code = this.skinMap[normalized];
+    if (!code) return null;
+
+    if (this.skinCache[code]) return this.skinCache[code];
+    if (this.skinLoading[code]) return null;
+
+    const img = new Image();
+    img.src = "https://api.agar.su/skins/" + code + ".png";
+
+    this.skinLoading[code] = true;
+
+    img.onload = () => {
+        this.skinCache[code] = img;
+        delete this.skinLoading[code];
+    };
+
+    img.onerror = () => {
+        delete this.skinLoading[code];
+    };
+
+    return null;
 }
     async loadStickerList() {
         try {
-            const res = await fetch("https://api.agar.su/stickerlist.txt", { cache: "no-store" });
-            if (!res.ok) throw new Error("stickerlist " + res.status);
+            const res = await fetch("https://api.agar.su/stickerlist.txt");
             const text = await res.text();
-            const map = {};
-            text.split(/\r?\n/).forEach((line) => {
+            text.split("\n").forEach((line) => {
                 const trimmed = line.trim();
                 if (!trimmed || trimmed.startsWith("#")) return;
                 const idx = trimmed.indexOf(":");
@@ -5184,34 +4812,33 @@ getSkinForNick(nick, cell) {
                 const nick = this.normalizeNick(trimmed.slice(0, idx).trim());
                 const code = trimmed.slice(idx + 1).trim();
                 if (!nick || !code) return;
-                map[nick] = code;
+                this.stickerMap[nick] = code;
             });
-            this.stickerMap = map;
         } catch (e) {
             console.error("Sticker list load error", e);
         }
     }
-    getStickerImage(nick, stickerId, cell) {
+    getStickerImage(nick, stickerId) {
         const id = Number(stickerId);
-        if (!cell || !Number.isFinite(id) || id < 1 || id > 9) return null;
+        if (!Number.isFinite(id) || id < 1 || id > 9) return null;
         const key = this.normalizeNick(String(nick || "").replace(/<[^>]*>/g, ""));
         const code = key && this.stickerMap[key];
         const url = code
             ? "https://api.agar.su/stickers/" + encodeURIComponent(code) + "/" + id + ".png"
             : "https://api.agar.su/stickers/" + id + ".png";
-        if (cell._stickerImageUrl !== url) {
-            const img = new Image();
-            cell._stickerImageUrl = url;
-            cell._stickerImage = img;
-            window.agarsuLoadImage(url).then((src) => {
-                if (cell._stickerImageUrl === url && cell._stickerImage === img) img.src = src;
-            }).catch((error) => {
-                if (cell._stickerImage === img) cell._stickerImage = null;
-                console.error("Sticker image load error", error);
-            });
-        }
-        const image = cell._stickerImage;
-        return image && image.complete && image.naturalWidth ? image : null;
+        if (this.stickerCache[url]) return this.stickerCache[url];
+        if (this.stickerLoading[url]) return null;
+        const img = new Image();
+        img.src = url;
+        this.stickerLoading[url] = true;
+        img.onload = () => {
+            if (img.width > 0) this.stickerCache[url] = img;
+            delete this.stickerLoading[url];
+        };
+        img.onerror = () => {
+            delete this.stickerLoading[url];
+        };
+        return null;
     }
     setNodeSticker(node, stickerId) {
         if (!node) return;
@@ -6293,7 +5920,7 @@ setSpect() {
         if (code === "agar") {
             if (!this.agarFavicon) {
                 this.agarFavicon = new Image();
-                window.agarsuApplyImg(this.agarFavicon, "https://агарио.рф/favicon.png");
+                this.agarFavicon.src = "https://агарио.рф/favicon.png";
             }
             if (this.agarFavicon.complete && this.agarFavicon.naturalWidth) {
                 ctx.drawImage(this.agarFavicon, 0, 0, 14, 14);
@@ -7953,10 +7580,6 @@ class Cell {
         this.teamSide = 0;
         this.currentSticker = null;
         this.stickerActive = false;
-        this._skinImageCode = null;
-        this._skinImage = null;
-        this._stickerImageUrl = null;
-        this._stickerImage = null;
         this.flag = 0;
         this.points = [];
         this.pointsAcc = [];
@@ -8132,7 +7755,7 @@ class Cell {
         const skinSz = simpleRender ? renderSize : bigPointSize;
         let skinImg = null;
         if (game.showSkin && this.name) {
-            skinImg = game.getSkinForNick(this.name, this);
+            skinImg = game.getSkinForNick(this.name);
         }
         if (skinImg) {
             ctx.save();
@@ -8148,7 +7771,7 @@ class Cell {
         }
 
         if (game.showStickers && this.stickerActive && this.currentSticker && !this.isFood && !this.isVirus && !this.isEjected) {
-            const stickerImg = game.getStickerImage(this.name, this.currentSticker, this);
+            const stickerImg = game.getStickerImage(this.name, this.currentSticker);
             if (stickerImg && stickerImg.complete && stickerImg.width > 0) {
                 ctx.save();
                 ctx.clip();
@@ -8458,7 +8081,7 @@ if (document.readyState === "loading") {
             <div>
                 <div id="mainui-user">
                     <div class="user-container">
-                        <img class="user-picture" data-static-src="./img/profilepic_guest.png" alt="">
+                        <img class="user-picture" src="./img/profilepic_guest.png" alt="">
                         <div id="dnaWallet" class="currency-container">
                             <span class="label">0</span>
                             <span class="icon sprite-main dna-small-icon"></span>
@@ -8626,7 +8249,7 @@ if (document.readyState === "loading") {
                         <div class="agario-promo-container">
                             <div class="agario-promo">
                                 <a class="promo-spot" href="https://www.youtube.com/watch?v=LwQXVxXISas" target="_blank" rel="noopener">
-                                    <img data-static-src="./img/morcov.gif" alt="" onerror="this.style.display='none'">
+                                    <img src="./img/morcov.gif" alt="" onerror="this.style.display='none'">
                                     <div class="promo-spot-copy">
                                         <b>Сними видео — попади сюда</b>
                                         <span>Опубликуй в YouTube, TikTok или VK и пришли ссылку на нашу почту ikometai@ya.ru. Лучшие ролики появятся здесь.</span>
@@ -9631,7 +9254,6 @@ document.addEventListener('DOMContentLoaded', () => {
         rotationSet: null,
         rating: null,
         nicknames: null,
-        skinMapCheckedAt: 0,
         invTab: "nicks",
         selectedSkin: localStorage.getItem("cabinetSkin") || ""
     };
@@ -9669,13 +9291,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function fetchTxtLines(url) {
-        const res = await fetch(url, { cache: "no-store" });
-        if (!res.ok) throw new Error("API list " + res.status);
+        const res = await fetch(url, { cache: "force-cache" });
         const text = await res.text();
         return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     }
-    async function ensurePerkLists(force) {
-        if (!force && state.passSet && state.invisibleSet && state.rotationSet) {
+    async function ensurePerkLists() {
+        if (state.passSet && state.invisibleSet && state.rotationSet) {
             return {
                 pass: state.passSet,
                 invisible: state.invisibleSet,
@@ -9695,7 +9316,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.invisibleSet = new Set(invLines.map((n) => n.toLowerCase()));
                 state.rotationSet = new Set(rotLines.map((n) => n.toLowerCase()));
             } catch (e) {
-                console.error("Perk list refresh error", e);
                 state.passSet = state.passSet || new Set();
                 state.invisibleSet = state.invisibleSet || new Set();
                 state.rotationSet = state.rotationSet || new Set();
@@ -9719,22 +9339,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return set.has(clean) || set.has("[" + clean + "]");
     }
 
-    async function ensureSkinMap(force) {
-        if (!force && state.skinMap) return state.skinMap;
+    async function ensureSkinMap() {
+        if (state.skinMap) return state.skinMap;
         if (state._skinMapPromise) return state._skinMapPromise;
         state._skinMapPromise = (async () => {
             const map = Object.create(null);
             const g = window.game;
-            if (!force && g && g.skinMap && Object.keys(g.skinMap).length) {
+            if (g && g.skinMap && Object.keys(g.skinMap).length) {
                 Object.keys(g.skinMap).forEach((k) => { map[k] = g.skinMap[k]; });
                 state.skinMap = map;
                 state.skinEntries = state.skinEntries || [];
-                state.skinMapCheckedAt = Date.now();
                 return map;
             }
             try {
-                const res = await fetch(SKINLIST_URL, { cache: "no-store" });
-                if (!res.ok) throw new Error("skinlist " + res.status);
+                const res = await fetch(SKINLIST_URL, { cache: "force-cache" });
                 const text = await res.text();
                 await new Promise((r) => setTimeout(r, 0));
                 const lines = text.split(/\r?\n/);
@@ -9756,13 +9374,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
                 state.skinEntries = entries;
-                state.skinMap = map;
-                state.skinMapCheckedAt = Date.now();
-                if (g) g.skinMap = Object.assign({}, map);
-            } catch (e) {
-                console.error("Skin list refresh error", e);
-                return state.skinMap || (g && g.skinMap) || map;
-            }
+            } catch (e) { /* empty */ }
+            state.skinMap = map;
             return map;
         })();
         try {
@@ -9772,15 +9385,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
     async function resolveSkinCode(nickOrKey) {
+        const map = await ensureSkinMap();
         const raw = String(nickOrKey || "").trim();
         const key = normalizeNick(raw);
-        let map = await ensureSkinMap();
-        let code = (key && map[key]) || map[raw.toLowerCase()] || null;
-        if (!code && Date.now() - state.skinMapCheckedAt >= 15000) {
-            map = await ensureSkinMap(true);
-            code = (key && map[key]) || map[raw.toLowerCase()] || null;
-        }
-        return code || null;
+        return (key && map[key]) || map[raw.toLowerCase()] || null;
     }
     function skinUrl(code) {
         return code ? SKIN_CDN + encodeURIComponent(code) + ".png" : "";
@@ -9808,15 +9416,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const menu = document.querySelector(".user-picture");
         const cab = document.getElementById("cabAuthAvatar");
         if (!getAccountToken()) {
-            if (menu) window.agarsuApplyImg(menu, GUEST_AVATAR);
-            if (cab) window.agarsuApplyImg(cab, CAB_AVATAR);
+            if (menu) menu.src = GUEST_AVATAR;
+            if (cab) cab.src = CAB_AVATAR;
             return;
         }
         await ensureSkinMap().catch(() => {});
         const nick = firstLkNick();
         const skin = (nick && skinUrlForNick(nick)) || "";
-        if (menu) window.agarsuApplyImg(menu, skin || GUEST_AVATAR);
-        if (cab) window.agarsuApplyImg(cab, skin || CAB_AVATAR);
+        if (menu) menu.src = skin || GUEST_AVATAR;
+        if (cab) cab.src = skin || CAB_AVATAR;
     }
 
     function currentNick() {
@@ -9833,16 +9441,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const nick = nickInput ? nickInput.value.trim() : "";
         const code = nick ? await resolveSkinCode(nick) : null;
         if (code) {
-            window.agarsuApplyBg(wrap, skinUrl(code));
+            wrap.style.backgroundImage = "url('" + skinUrl(code) + "')";
             btn.classList.add("has-skin");
         } else {
-            window.agarsuApplyBg(wrap, "");
+            wrap.style.backgroundImage = "";
             btn.classList.remove("has-skin");
         }
         if (el.avatar) {
-            if (state.accountAvatar) window.agarsuApplyBg(el.avatar, state.accountAvatar);
-            else if (code) window.agarsuApplyBg(el.avatar, skinUrl(code));
-            else window.agarsuApplyBg(el.avatar, "");
+            if (state.accountAvatar) {
+                el.avatar.style.backgroundImage = "url('" + state.accountAvatar.replace(/'/g, "%27") + "')";
+            } else if (code) {
+                el.avatar.style.backgroundImage = "url('" + skinUrl(code) + "')";
+            } else {
+                el.avatar.style.backgroundImage = "";
+            }
         }
     }
 
@@ -9872,7 +9484,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const uname = $(".user-name");
         if (uname) uname.textContent = getAccountToken() && state.uid != null ? ("ID " + state.uid) : "Гость";
         if (el.nick) el.nick.textContent = displayName;
-        if (el.avatar && state.accountAvatar) window.agarsuApplyBg(el.avatar, state.accountAvatar);
+        if (el.avatar && state.accountAvatar) {
+            el.avatar.style.backgroundImage = "url('" + state.accountAvatar.replace(/'/g, "%27") + "')";
+        }
         updateAuthUi();
         const previewKey = displayName + "|" + (state.accountAvatar || "");
         if (state._previewKey !== previewKey) {
@@ -10064,29 +9678,26 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!/^https?:\/\//i.test(av)) av = SKIN_FALLBACK;
             return '<li class="' + tone + '">' +
                 '<div class="cab-rating-pos">' + escapeHtml(String(pos)) + "</div>" +
-                '<div class="cab-rating-av" data-photo="' + escapeHtml(av) + '"></div>' +
+                '<div class="cab-rating-av" style="background-image:url(\'' + av.replace(/'/g, "%27") + "')\"></div>" +
                 '<div class="cab-rating-meta">' +
                 '<div class="cab-rating-id">ID ' + escapeHtml(String(uid)) + "</div>" +
                 "</div>" +
                 '<div class="cab-rating-lvl">' + lvl + "</div>" +
                 "</li>";
         }).join("");
-        el.ratingList.querySelectorAll("[data-photo]").forEach((node) => {
-            window.agarsuApplyBg(node, node.getAttribute("data-photo"));
-        });
     }
 
-    async function renderSkins(force) {
+    async function renderSkins() {
         if (!el.skinsGrid) return;
         el.skinsGrid.innerHTML = '<div class="cabinet-skin-empty">Загрузка…</div>';
-        await ensureSkinMap(!!force);
+        await ensureSkinMap();
         const played = loadPlayed();
         const skins = [];
         const seen = new Set();
         for (const item of played) {
             const key = normalizeNick(item.nick);
             if (!key || seen.has(key)) continue;
-            const code = state.skinMap[key] || state.skinMap[String(item.nick || "").toLowerCase()] || item.code;
+            const code = item.code || state.skinMap[key] || state.skinMap[String(item.nick || "").toLowerCase()];
             if (!code) continue;
             seen.add(key);
             skins.push({ nick: item.nick, code: String(code) });
@@ -10099,12 +9710,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const sel = state.selectedSkin && String(state.selectedSkin) === String(s.code) ? " is-selected" : "";
             return '<button type="button" class="cabinet-skin' + sel + '" data-nick="' +
                 escapeHtml(s.nick) + '" data-code="' + escapeHtml(s.code) +
-                '" data-photo="' + escapeHtml(skinUrl(s.code)) + '" title="' +
+                '" style="background-image:url(\'' + skinUrl(s.code).replace(/'/g, "%27") + '\')" title="' +
                 escapeHtml(s.nick) + '"><span class="tag">' + escapeHtml(s.nick) + "</span></button>";
         }).join("");
-        el.skinsGrid.querySelectorAll("[data-photo]").forEach((node) => {
-            window.agarsuApplyBg(node, node.getAttribute("data-photo"));
-        });
     }
 
     function openShopForNick(nickPart, isClan, opts) {
@@ -10172,8 +9780,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const img = document.createElement("img");
             img.className = "skin";
             img.loading = "lazy";
+            img.src = url;
             img.alt = "";
-            window.agarsuApplyImg(img, url);
             li.appendChild(img);
         } else {
             const av = document.createElement("div");
@@ -10343,7 +9951,7 @@ document.addEventListener('DOMContentLoaded', () => {
             state.nicknames = Array.isArray(data?.nicknames) ? data.nicknames : [];
             renderInventory();
             updateMenuAvatar();
-            Promise.all([ensureSkinMap(true), ensurePerkLists(true)]).then(() => {
+            Promise.all([ensureSkinMap(), ensurePerkLists()]).then(() => {
                 updateMenuAvatar();
                 if (el.root?.classList.contains("is-open") && state.tab === "profile") {
                     state._invRendered = false;
@@ -10822,10 +10430,10 @@ document.addEventListener('DOMContentLoaded', () => {
         $all(".cabinet-section", el.root).forEach((sec) => {
             sec.classList.toggle("is-active", sec.id === "cab-" + tab);
         });
-        if (tab === "skins") renderSkins(true);
+        if (tab === "skins") renderSkins();
         if (tab === "shop") calculateShop();
         if (tab === "profile") {
-            setTimeout(() => loadMyNicknames(true), 0);
+            setTimeout(() => loadMyNicknames(false), 0);
         }
     }
 
@@ -10976,28 +10584,8 @@ document.addEventListener('DOMContentLoaded', () => {
             getXp: () => state.xp,
             setUid: (uid) => { state.uid = uid; if (el.statUid) el.statUid.textContent = uid != null ? String(uid) : "—"; },
             rememberSkin: rememberPlayedNick,
-            refreshSkinMap: (map) => {
-                state.skinMap = Object.assign(Object.create(null), map || {});
-                state.skinMapCheckedAt = Date.now();
-                if (state.tab === "skins") renderSkins(false);
-                updateHomeSkinPreview();
-                if (state.nicknames) {
-                    state._invRendered = false;
-                    renderInventory();
-                }
-            },
             refresh: refreshAll
         };
-        setInterval(() => {
-            const g = window.game;
-            const refresh = g && typeof g.loadSkinList === "function"
-                ? g.loadSkinList()
-                : ensureSkinMap(true);
-            Promise.resolve(refresh).then((map) => {
-                window.AgarCabinet.refreshSkinMap(map);
-                if (g && g.ma && typeof g.loadStickerList === "function") g.loadStickerList();
-            }).catch((error) => console.error("API skin list refresh error", error));
-        }, 30000);
     }
 
     if (document.readyState === "loading") {
