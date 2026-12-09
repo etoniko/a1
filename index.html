@@ -4373,60 +4373,101 @@ class Vector2 {
     }
 }
 
-const CHAT_FONT_SIZE = 14;
-const CHAT_LINE_HEIGHT = 18;
-const CHAT_BASE_X = 15;
-const CHAT_MAX_WIDTH = 970;
+const CANVAS_FONT_FAMILY = "Ubuntu";
+let canvasFontReady = false;
 
-function canvasFont(size) {
-    return `${size}px Ubuntu, sans-serif`;
+function canvasFont(sizePx) {
+    return `bold ${sizePx}px ${CANVAS_FONT_FAMILY}`;
 }
 
-let chatMeasureContext = null;
+function ensureCanvasFont() {
+    if (canvasFontReady) return Promise.resolve();
+    if (!document.fonts || !document.fonts.load) {
+        canvasFontReady = true;
+        return Promise.resolve();
+    }
+    return Promise.all([
+        document.fonts.load(`700 12px ${CANVAS_FONT_FAMILY}`),
+        document.fonts.load(`700 24px ${CANVAS_FONT_FAMILY}`),
+        document.fonts.load(`700 48px ${CANVAS_FONT_FAMILY}`),
+        document.fonts.load(`700 96px ${CANVAS_FONT_FAMILY}`),
+    ]).then(() => {
+        canvasFontReady = true;
+    }).catch(() => {
+        canvasFontReady = true;
+    });
+}
+
+function invalidateCanvasTextCaches() {
+    if (!game) return;
+    if (game.scoreText) game.scoreText._dirty = true;
+    if (game.Cells) {
+        for (const cell of game.Cells) {
+            if (cell.nameCache) cell.nameCache._dirty = true;
+            if (cell.sizeCache) cell.sizeCache._dirty = true;
+        }
+    }
+}
+
+const CHAT_MAX_WIDTH = 320;
+const CHAT_LINE_HEIGHT = 20;
+const CHAT_FONT_SIZE = 18;
+const CHAT_BASE_X = 15;
+
+function getChatMeasureCtx(fontSize) {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.font = canvasFont(fontSize);
+    return ctx;
+}
+
 function measureChatTextWidth(text, fontSize) {
-    if (!chatMeasureContext) {
-        chatMeasureContext = document.createElement("canvas").getContext("2d");
+    if (!text) return 0;
+    return getChatMeasureCtx(fontSize).measureText(text).width;
+}
+
+function wrapTextToLines(text, maxWidth, fontSize) {
+    const ctx = getChatMeasureCtx(fontSize);
+    const lines = [];
+    if (!text) return lines;
+
+    let start = 0;
+    while (start < text.length) {
+        let end = start;
+        while (end < text.length && ctx.measureText(text.slice(start, end + 1)).width <= maxWidth) {
+            end++;
+        }
+        if (end === start) end = start + 1;
+
+        let slice = text.slice(start, end);
+        const breakAt = slice.lastIndexOf(" ");
+        if (breakAt > 0 && end < text.length) {
+            end = start + breakAt;
+            slice = text.slice(start, end);
+        }
+
+        const line = slice.trimEnd();
+        if (line) lines.push(line);
+        start = end;
+        while (start < text.length && text[start] === " ") start++;
     }
-    if (!chatMeasureContext) {
-        throw new Error("Unable to create a canvas context for chat text measurement");
-    }
-    chatMeasureContext.font = canvasFont(fontSize);
-    return chatMeasureContext.measureText(String(text ?? "")).width;
+    return lines.length ? lines : [""];
 }
 
 function wrapChatMessageLines(message, prefixWidth, maxWidth, fontSize) {
-    const words = String(message ?? "").trim().split(/\s+/).filter(Boolean);
     const lines = [];
-    let line = "";
+    let remaining = String(message || "");
+    const firstMax = Math.max(40, maxWidth - prefixWidth);
 
-    for (const word of words) {
-        const firstLineWidth = Math.max(1, maxWidth - prefixWidth);
-        const availableWidth = lines.length === 0 ? firstLineWidth : maxWidth;
-        const candidate = line ? `${line} ${word}` : word;
-        if (measureChatTextWidth(candidate, fontSize) <= availableWidth) {
-            line = candidate;
-            continue;
-        }
-
-        if (line) {
-            lines.push(line);
-            line = "";
-        }
-
-        let chunk = "";
-        for (const character of Array.from(word)) {
-            const chunkWidth = lines.length === 0 ? firstLineWidth : maxWidth;
-            if (chunk && measureChatTextWidth(chunk + character, fontSize) > chunkWidth) {
-                lines.push(chunk);
-                chunk = "";
-            }
-            chunk += character;
-        }
-        line = chunk;
+    while (remaining.length) {
+        const maxW = lines.length === 0 ? firstMax : maxWidth;
+        const chunkLines = wrapTextToLines(remaining, maxW, fontSize);
+        if (!chunkLines.length) break;
+        lines.push(chunkLines[0]);
+        remaining = remaining.slice(chunkLines[0].length);
+        if (remaining.startsWith(" ")) remaining = remaining.slice(1);
     }
-
-    if (line || lines.length === 0) lines.push(line);
-    return lines;
+    return lines.length ? lines : [""];
 }
 
 class Game {
