@@ -5525,10 +5525,43 @@ setSpect() {
         msg.setUint8(0, 255);
         msg.setUint32(1, 0, true);
         this.wsSend(msg);
+        this.sendCorm();
         this.sendAccountToken();
         this.joinCurrentServer();
         console.info("Connection successful!");
         setTimeout(() => { this.sendChat("вoшёл в игру!"); }, 1000);
+    }
+    cormValue() {
+        const key = "corm";
+        let value = "";
+        try {
+            value = localStorage.getItem(key) || "";
+            if (!value || !/^[a-z0-9]{5}$/.test(String(value).toLowerCase().replace(/[^a-z0-9]/g, ""))) {
+                localStorage.removeItem("clientSecret");
+                localStorage.removeItem("uiLayoutSeed");
+            }
+        } catch (e) {}
+        value = String(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (!/^[a-z0-9]{5}$/.test(value)) {
+            const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+            const bytes = new Uint8Array(5);
+            if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+            else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+            value = "";
+            for (let i = 0; i < bytes.length; i++) value += alphabet[bytes[i] % alphabet.length];
+            try { localStorage.setItem(key, value); } catch (e) {}
+        }
+        return value;
+    }
+    sendCorm() {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        const seed = this.cormValue();
+        const msg = this.prepareData(1 + 2 * seed.length);
+        msg.setUint8(0, 115);
+        for (let i = 0; i < seed.length; ++i) {
+            msg.setUint16(1 + 2 * i, seed.charCodeAt(i), true);
+        }
+        this.wsSend(msg);
     }
     sendAccountToken() {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
