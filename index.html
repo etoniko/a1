@@ -2761,9 +2761,9 @@ body {
     height: 150px;
     padding: 5px;
     box-sizing: border-box;
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    border: 0;
     border-radius: 0;
-    background: rgba(0, 0, 0, 0.2);
+    background: rgba(0, 0, 0, 0.4);
     pointer-events: none;
 }
 #map.is-visible {
@@ -6413,7 +6413,7 @@ setSpect() {
                     let x = CHAT_BASE_X;
                     if (entry.chatMark) x += this.drawChatMark(ctx, x, lineY + 3, entry.chatMark);
                     if (hasLvl) {
-                        this.drawLevelStar(ctx, x + 12, lineY + 10, entry.playerLevel, 13);
+                        this.drawLevelStar(ctx, x + 11, lineY + 10, entry.playerLevel, 11, 13);
                         x += starPad;
                     }
                     const nameImg = chatName.render();
@@ -6492,15 +6492,17 @@ setSpect() {
         }
         return this._lvlImgs[tier];
     }
-    drawLevelStar(ctx, cx, cy, level, outerR) {
+    drawLevelStar(ctx, cx, cy, level, outerR, fontBase) {
         outerR = outerR || 16;
         const tier = this.levelStarTier(level);
         const img = this.getLevelStarImage(tier);
         const lvlStr = String(level);
-        // Scale digits with star size so they stay readable and inside
-        let fontPx = Math.max(8, Math.round(outerR * 0.72));
-        if (lvlStr.length >= 3) fontPx = Math.max(7, Math.round(outerR * 0.55));
-        else if (lvlStr.length === 2) fontPx = Math.max(8, Math.round(outerR * 0.62));
+        // Шрифт цифры считаем от фиксированной базы 12 — размер lvl font
+        // не меняется при уменьшении самой звезды.
+        fontBase = Math.max(fontBase || outerR, 12);
+        let fontPx = Math.max(8, Math.round(fontBase * 0.72));
+        if (lvlStr.length >= 3) fontPx = Math.max(7, Math.round(fontBase * 0.55));
+        else if (lvlStr.length === 2) fontPx = Math.max(8, Math.round(fontBase * 0.62));
         if (img && img.complete && img.naturalWidth > 0) {
             // Звезда — картинка из ./img/lvl_<tier>.png (пропорции 161x149).
             const h = outerR * 2;
@@ -6617,7 +6619,7 @@ setSpect() {
         this.lbCanvas.width = 220 * scale;
         this.lbCanvas.height = boardLength * scale;
         ctx.scale(scale, scale);
-        ctx.globalAlpha = 0.2;
+        ctx.globalAlpha = 0.4;
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, 220, boardLength);
         ctx.globalAlpha = 1;
@@ -6649,7 +6651,7 @@ setSpect() {
             if (level != null && level >= 0) {
                 var cx = nameX + 12;
                 var cy = y - 5;
-                this.drawLevelStar(ctx, cx, cy, level, 15);
+                this.drawLevelStar(ctx, cx, cy, level, 12, 15);
                 nameX += 30;
             }
             ctx.font = canvasFont(16);
@@ -8221,7 +8223,7 @@ if (document.readyState === "loading") {
 <style>
     /* ping | fps над миникартой: слова 55% белые, цифры цветные */
     #mapPing { display: none; position: fixed; right: 12px; bottom: 162px; z-index: 35;
-        width: 150px; box-sizing: border-box; padding: 0 8px; line-height: 18px;
+        width: 150px; box-sizing: border-box; padding: 0 6px; line-height: 16px; height: 16px;
         font: 700 11px Ubuntu, "Segoe UI", sans-serif; color: rgba(255,255,255,0.55);
         background: rgba(0, 0, 0, 0.2); pointer-events: none; white-space: nowrap; text-align: left; }
     #mapPing.is-visible { display: block; }
