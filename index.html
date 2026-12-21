@@ -6433,16 +6433,59 @@ setSpect() {
         ctx.closePath();
         ctx.fill();
     }
+    levelStarTier(level) {
+        if (level >= 200) return 7;
+        if (level >= 150) return 6;
+        if (level >= 100) return 5;
+        if (level >= 75) return 4;
+        if (level >= 50) return 3;
+        if (level >= 25) return 2;
+        if (level >= 10) return 1;
+        return 0;
+    }
+    getLevelStarImage(tier) {
+        if (!this._lvlImgs) {
+            this._lvlImgs = [];
+            for (let i = 0; i < 8; i++) {
+                const im = new Image();
+                im.src = "./img/lvl_" + i + ".png";
+                this._lvlImgs.push(im);
+            }
+        }
+        return this._lvlImgs[tier];
+    }
     drawLevelStar(ctx, cx, cy, level, outerR) {
         outerR = outerR || 16;
-        const innerR = outerR * 0.42;
-        ctx.fillStyle = this.lbStarColor(level);
-        this.drawLbStar(ctx, cx, cy, outerR, innerR);
+        const tier = this.levelStarTier(level);
+        const img = this.getLevelStarImage(tier);
         const lvlStr = String(level);
         // Scale digits with star size so they stay readable and inside
         let fontPx = Math.max(8, Math.round(outerR * 0.72));
         if (lvlStr.length >= 3) fontPx = Math.max(7, Math.round(outerR * 0.55));
         else if (lvlStr.length === 2) fontPx = Math.max(8, Math.round(outerR * 0.62));
+        if (img && img.complete && img.naturalWidth > 0) {
+            // Звезда — картинка из ./img/lvl_<tier>.png (пропорции 161x149).
+            const h = outerR * 2;
+            const w = h * (161 / 149);
+            ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+            // Цифра уровня — белая с тонкой чёрной обводкой, чуть ниже центра.
+            ctx.font = "bold " + fontPx + "px Ubuntu,sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.lineJoin = "round";
+            ctx.lineWidth = Math.max(1, fontPx * 0.16);
+            ctx.strokeStyle = "#000000";
+            ctx.strokeText(lvlStr, cx, cy + 1.5);
+            ctx.fillStyle = "#FFFFFF";
+            ctx.fillText(lvlStr, cx, cy + 1.5);
+            ctx.textBaseline = "alphabetic";
+            ctx.textAlign = "left";
+            return;
+        }
+        // Запасной вариант, если картинка ещё не загрузилась — плоская звезда.
+        const innerR = outerR * 0.42;
+        ctx.fillStyle = this.lbStarColor(level);
+        this.drawLbStar(ctx, cx, cy, outerR, innerR);
         ctx.font = "bold " + fontPx + "px Ubuntu,sans-serif";
         ctx.fillStyle = this.lbLevelTextColor(level);
         ctx.textAlign = "center";
