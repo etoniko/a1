@@ -6375,7 +6375,7 @@ setSpect() {
                     let x = CHAT_BASE_X;
                     if (entry.chatMark) x += this.drawChatMark(ctx, x, lineY + 3, entry.chatMark);
                     if (hasLvl) {
-                        this.drawLevelStar(ctx, x + 11, lineY + 10, entry.playerLevel, 12);
+                        this.drawLevelStar(ctx, x + 11, lineY + 10, entry.playerLevel, 14);
                         x += starPad;
                     }
                     const nameImg = chatName.render();
@@ -6611,7 +6611,7 @@ setSpect() {
             if (level != null && level >= 0) {
                 var cx = nameX + 12;
                 var cy = y - 5;
-                this.drawLevelStar(ctx, cx, cy, level, 12);
+                this.drawLevelStar(ctx, cx, cy, level, 14);
                 nameX += 30;
             }
             ctx.font = canvasFont(16);
