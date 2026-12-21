@@ -2762,8 +2762,8 @@ body {
     padding: 5px;
     box-sizing: border-box;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 18px;
-    background: rgba(0, 0, 0, 0.35);
+    border-radius: 0;
+    background: rgba(0, 0, 0, 0.2);
     pointer-events: none;
 }
 #map.is-visible {
@@ -5447,6 +5447,13 @@ setSpect() {
         this.sendCorm();
         this.sendAccountToken();
         this.joinCurrentServer();
+        if (this._pingTimer) clearInterval(this._pingTimer);
+        this._pingSent = 0;
+        this._pingTimer = setInterval(() => {
+            if (!this.wsIsOpen()) return;
+            this._pingSent = performance.now();
+            this.wsSend(new Uint8Array([2]));
+        }, 3000);
         console.info("Connection successful!");
         setTimeout(() => { this.sendChat("вoшёл в игру!"); }, 1000);
     }
@@ -5495,6 +5502,7 @@ setSpect() {
     }
     onWsClose() {
         console.log("WebSocket closed");
+        if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
         const closedForHiddenTab = this.wsClosingIntentional;
         if (closedForHiddenTab) {
             if (this.tabHiddenCloseTimer != null) {
@@ -5531,8 +5539,18 @@ setSpect() {
         }
         const messageType = msg.getUint8(offset++);
         switch (messageType) {
-            case 2:
+            case 2: {
+                if (this._pingSent) {
+                    const ping = Math.max(0, Math.round(performance.now() - this._pingSent));
+                    this._pingSent = 0;
+                    const el = document.getElementById("pingVal");
+                    if (el) {
+                        el.textContent = String(ping);
+                        el.style.color = ping < 50 ? "#00ff00" : (ping < 150 ? "#ffd700" : "#ff3627");
+                    }
+                }
                 break;
+            }
             case 16:
                 const reader = new BinaryReader(msg);
                 reader.offset++;
@@ -5862,6 +5880,18 @@ setSpect() {
     }
     redrawGameScene() {
         this.drawGameScene();
+        const nowMs = performance.now();
+        if (!this._fpsT) { this._fpsT = nowMs; this._fpsFrames = 0; }
+        this._fpsFrames++;
+        if (nowMs - this._fpsT >= 1000) {
+            const fps = Math.round(this._fpsFrames * 1000 / (nowMs - this._fpsT));
+            this._fpsT = nowMs; this._fpsFrames = 0;
+            const el = document.getElementById("fpsVal");
+            if (el) {
+                el.textContent = String(fps);
+                el.style.color = fps >= 50 ? "#00ff00" : (fps >= 30 ? "#ffd700" : "#ff3627");
+            }
+        }
         requestAnimationFrame(this.redrawGameScene.bind(this));
     }
     canvasResize() {
@@ -6273,6 +6303,11 @@ setSpect() {
         const showPc = window.innerWidth >= 768 && !this.hasOverlay && this.playerCells.length > 0;
         mapEl.classList.toggle("is-visible", showPc);
         mapEl.setAttribute("aria-hidden", showPc ? "false" : "true");
+        const mapPing = document.getElementById("mapPing");
+        if (mapPing) {
+            mapPing.classList.toggle("is-visible", showPc);
+            mapPing.setAttribute("aria-hidden", showPc ? "false" : "true");
+        }
         if (!showPc) return;
 
         if (!this._miniMapEls || !this._miniMapEls.dot?.isConnected) {
@@ -6343,7 +6378,7 @@ setSpect() {
             lasttime = this.chatBoard[this.chatBoard.length - 1].time || nowtime;
         else return;
         var deltat = nowtime - lasttime;
-        ctx.globalAlpha = 0.8 * Math.exp(-deltat / 25000);
+        var baseAlpha = 0.95 * Math.exp(-deltat / 25000);
         var len = this.chatBoard.length;
         var from = len - 15;
         if (from < 0) from = 0;
@@ -6368,6 +6403,9 @@ setSpect() {
             const { entry, chatName, nameWidth, msgLines, hasLvl, starPad, markPad } = chatEntries[e];
             const blockHeight = msgLines.length * CHAT_LINE_HEIGHT;
             yCursor -= blockHeight;
+            // Нижние (свежие) сообщения чёткие, чем выше — тем прозрачнее.
+            const fromBottom = chatEntries.length - 1 - e;
+            ctx.globalAlpha = baseAlpha * Math.max(0.22, 1 - 0.72 * fromBottom / 14);
 
             for (let li = 0; li < msgLines.length; li++) {
                 const lineY = yCursor + li * CHAT_LINE_HEIGHT;
@@ -6375,7 +6413,7 @@ setSpect() {
                     let x = CHAT_BASE_X;
                     if (entry.chatMark) x += this.drawChatMark(ctx, x, lineY + 3, entry.chatMark);
                     if (hasLvl) {
-                        this.drawLevelStar(ctx, x + 11, lineY + 10, entry.playerLevel, 14);
+                        this.drawLevelStar(ctx, x + 12, lineY + 10, entry.playerLevel, 13);
                         x += starPad;
                     }
                     const nameImg = chatName.render();
@@ -6475,9 +6513,9 @@ setSpect() {
             ctx.lineJoin = "round";
             ctx.lineWidth = Math.max(1, fontPx * 0.16);
             ctx.strokeStyle = "#000000";
-            ctx.strokeText(lvlStr, cx, cy + 1.5);
+            ctx.strokeText(lvlStr, cx, cy + 0.5);
             ctx.fillStyle = "#FFFFFF";
-            ctx.fillText(lvlStr, cx, cy + 1.5);
+            ctx.fillText(lvlStr, cx, cy + 0.5);
             ctx.textBaseline = "alphabetic";
             ctx.textAlign = "left";
             return;
@@ -6579,7 +6617,7 @@ setSpect() {
         this.lbCanvas.width = 220 * scale;
         this.lbCanvas.height = boardLength * scale;
         ctx.scale(scale, scale);
-        ctx.globalAlpha = 0.4;
+        ctx.globalAlpha = 0.2;
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, 220, boardLength);
         ctx.globalAlpha = 1;
@@ -6611,7 +6649,7 @@ setSpect() {
             if (level != null && level >= 0) {
                 var cx = nameX + 12;
                 var cy = y - 5;
-                this.drawLevelStar(ctx, cx, cy, level, 14);
+                this.drawLevelStar(ctx, cx, cy, level, 15);
                 nameX += 30;
             }
             ctx.font = canvasFont(16);
@@ -8180,6 +8218,15 @@ if (document.readyState === "loading") {
 </div>
 
 <canvas id="canvas"></canvas>
+<style>
+    /* ping | fps над миникартой: слова 55% белые, цифры цветные */
+    #mapPing { display: none; position: fixed; right: 12px; bottom: 162px; z-index: 35;
+        width: 150px; box-sizing: border-box; padding: 0 8px; line-height: 18px;
+        font: 700 11px Ubuntu, "Segoe UI", sans-serif; color: rgba(255,255,255,0.55);
+        background: rgba(0, 0, 0, 0.2); pointer-events: none; white-space: nowrap; text-align: left; }
+    #mapPing.is-visible { display: block; }
+</style>
+<div id="mapPing" aria-hidden="true">ping: <span id="pingVal" style="color:#fff">0</span>&nbsp; fps: <span id="fpsVal" style="color:#fff">0</span></div>
 <div id="map" class="map" aria-hidden="true">
     <div class="map-container"><span id="mapposition"></span>
         <div><span>A1</span></div><div><span>A2</span></div><div><span>A3</span></div><div><span>A4</span></div><div><span>A5</span></div>
