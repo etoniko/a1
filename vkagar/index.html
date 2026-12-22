@@ -3,6 +3,9 @@
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="minimal-ui, width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     
     <!-- Основной SEO -->
     <title>Агарио: Голодные игры — играть онлайн бесплатно | vkagar.ru</title>
@@ -13,8 +16,8 @@
     <meta name="theme-color" content="#f3d48a">
     <!-- Favicon -->
     <link id="favicon" rel="icon" href="./img/favicon.ico" sizes="any">
-    <link rel="icon" type="image/png" href="./img/logo.png">
-    <link rel="apple-touch-icon" href="./img/logo.png">
+    <link rel="shortcut icon" href="./img/favicon.ico">
+    <link rel="apple-touch-icon" sizes="180x180" href="./img/apple-touch-icon.png">
     <!-- Canonical -->
     <link rel="canonical" href="https://vkagar.ru/">
 
@@ -4514,8 +4517,8 @@ class Game {
         this.ejectPressed = false;
         this.splitIcon = new Image();
         this.ejectIcon = new Image();
-        this.splitIcon.src = "https://agar.su/photo/split.png";
-        this.ejectIcon.src = "https://agar.su/photo/eject.png";
+        this.splitIcon.src = "./img/split.png";
+        this.ejectIcon.src = "./img/eject.png";
         this.timestamp = 0;
         // Управление
         this.isTyping = false;
@@ -4939,12 +4942,31 @@ setSpect() {
         };
         this.spacePressed = false;
         this.wPressed = false;
+        // код клавиши по физической позиции (event.code), чтобы работало в любой раскладке (RU/EN)
+        const normKeyCode = (event) => {
+            const c = event.code || "";
+            if (c === "Space") return 32;
+            if (c === "KeyW") return 87;
+            if (c === "Enter" || c === "NumpadEnter") return 13;
+            if (c === "Escape") return 27;
+            if (/^Digit[1-9]$/.test(c)) return 48 + Number(c.slice(5));
+            if (/^Numpad[1-9]$/.test(c)) return 48 + Number(c.slice(6));
+            // запасной вариант по символу: RU-раскладка (ц/Ц на месте W), EN (w/W)
+            const k = event.key || "";
+            if (k === " " || k === "Spacebar") return 32;
+            if (k === "w" || k === "W" || k === "ц" || k === "Ц") return 87;
+            if (k === "Enter") return 13;
+            if (k === "Escape" || k === "Esc") return 27;
+            if (/^[1-9]$/.test(k)) return 48 + Number(k);
+            return event.keyCode || event.which || 0;
+        };
         onkeydown = (event) => {
-            if (!this.isTyping && event.keyCode >= 49 && event.keyCode <= 57) {
-                this.pressStickerKey(event.keyCode - 48);
+            const kc = normKeyCode(event);
+            if (!this.isTyping && kc >= 49 && kc <= 57) {
+                this.pressStickerKey(kc - 48);
                 return;
             }
-            switch (event.keyCode) {
+            switch (kc) {
                 case 13:
                     if (this.isTyping || this.hideChat) {
                         this.isTyping = false;
@@ -4986,10 +5008,11 @@ setSpect() {
             }
         };
         onkeyup = (event) => {
-            if (event.keyCode >= 49 && event.keyCode <= 57) {
-                this.releaseStickerKey(event.keyCode - 48);
+            const kc = normKeyCode(event);
+            if (kc >= 49 && kc <= 57) {
+                this.releaseStickerKey(kc - 48);
             }
-            switch (event.keyCode) {
+            switch (kc) {
                 case 32:
                     this.spacePressed = false;
                     break;
@@ -5017,6 +5040,9 @@ setSpect() {
         onresize = this.canvasResize.bind(this);
         this.canvasResize();
         initHelloDialogScale();
+        this.renderWalletCoins();
+        this.initChatPanel();
+        this.initReactionBar();
         if (requestAnimationFrame) {
             requestAnimationFrame(this.redrawGameScene.bind(this));
         } else {
@@ -5243,6 +5269,9 @@ setSpect() {
         const bg = document.getElementById("background");
         if (!bg) return;
         bg.style.display = (this.showMenuBackground && this.hasOverlay) ? "block" : "none";
+        // если меню открыто поверх игры (Esc, смерть) — затемняем фон
+        const ov = document.getElementById("overlays");
+        if (ov) ov.classList.toggle("overlays-dark", !!(this.hasOverlay && !this.showMenuBackground));
         this.updateLegalHeaderVisibility();
     }
     updateLegalHeaderVisibility() {
@@ -5554,7 +5583,7 @@ setSpect() {
                     const el = document.getElementById("pingVal");
                     if (el) {
                         el.textContent = String(ping);
-                        el.style.color = ping < 50 ? "#00ff00" : (ping < 150 ? "#ffd700" : "#ff3627");
+                        el.style.color = ping < 50 ? "#1f9d3a" : (ping < 150 ? "#c98a00" : "#d64545");
                     }
                 }
                 break;
@@ -5897,14 +5926,31 @@ setSpect() {
             const el = document.getElementById("fpsVal");
             if (el) {
                 el.textContent = String(fps);
-                el.style.color = fps >= 50 ? "#00ff00" : (fps >= 30 ? "#ffd700" : "#ff3627");
+                el.style.color = fps >= 50 ? "#1f9d3a" : (fps >= 30 ? "#c98a00" : "#d64545");
+            }
+            // авто-качество: если FPS стабильно низкий — снижаем внутреннее разрешение рендера
+            if (fps < 38) {
+                this._lowFps = (this._lowFps || 0) + 1;
+                if (this._lowFps >= 2) {
+                    this._lowFps = 0;
+                    const cur = this.dpr || 1;
+                    const next = Math.max(0.75, Math.round(cur * 0.85 * 100) / 100);
+                    if (next < cur - 0.01 && !document.hidden) {
+                        this._dprCap = next;
+                        this.canvasResize();
+                    }
+                }
+            } else {
+                this._lowFps = 0;
             }
         }
         requestAnimationFrame(this.redrawGameScene.bind(this));
     }
     canvasResize() {
         window.scrollTo(0, 0);
-        this.dpr = window.devicePixelRatio || 1;
+        // ограничиваем плотность рендера (2–3x DPR на 4K/Retina сильно роняли FPS);
+        // при низком FPS качество автоматически снижается (см. redrawGameScene)
+        this.dpr = Math.min(window.devicePixelRatio || 1, 1.5, this._dprCap || 1.5);
         this.canvasWidth = innerWidth * this.dpr;
         this.canvasHeight = innerHeight * this.dpr;
         this.nCanvas.width = this.canvasWidth;
@@ -5915,8 +5961,8 @@ setSpect() {
         this.drawGameScene();
     }
     viewRange() {
-        var ratio;
-        ratio = Math.max(this.canvasHeight / 1080, this.canvasWidth / 1920);
+        // масштаб считаем от CSS-размеров окна, чтобы он не зависел от DPR (и от ограничения dpr выше)
+        var ratio = Math.max(innerHeight / 1080, innerWidth / 1920);
         return ratio * this.zoom;
     }
     calcViewZoom() {
@@ -5927,42 +5973,8 @@ setSpect() {
         }
     }
     buildQTree() {
-        if (0.4 > this.viewZoom) this.qTree = null;
-        else {
-            var a = Number.POSITIVE_INFINITY,
-                b = Number.POSITIVE_INFINITY,
-                c = Number.NEGATIVE_INFINITY,
-                d = Number.NEGATIVE_INFINITY,
-                e = 0;
-            for (var i = 0; i < this.nodelist.length; i++) {
-                var node = this.nodelist[i];
-                if (!node.isFood && node.shouldRender() && !node.prepareData && 20 < node.size * this.viewZoom) {
-                    e = Math.max(node.size, e);
-                    a = Math.min(node.x, a);
-                    b = Math.min(node.y, b);
-                    c = Math.max(node.x, c);
-                    d = Math.max(node.y, d);
-                }
-            }
-            this.qTree = Quad.init({
-                minX: a - (e + 100),
-                minY: b - (e + 100),
-                maxX: c + (e + 100),
-                maxY: d + (e + 100),
-                maxChildren: 2,
-                maxDepth: 4
-            });
-            for (i = 0; i < this.nodelist.length; i++) {
-                node = this.nodelist[i];
-                if (!node.isFood && node.shouldRender() && !(20 >= node.size * this.viewZoom)) {
-                    for (a = 0; a < node.points.length; ++a) {
-                        b = node.points[a].x;
-                        c = node.points[a].y;
-                        b < this.nodeX - this.canvasWidth / 2 / this.viewZoom || c < this.nodeY - this.canvasHeight / 2 / this.viewZoom || b > this.nodeX + this.canvasWidth / 2 / this.viewZoom || c > this.nodeY + this.canvasHeight / 2 / this.viewZoom || this.qTree.insert(node.points[a]);
-                    }
-                }
-            }
-        }
+        // сложная деформация клеток удалена (клетки — круги), поэтому квадродерево точек не строим
+        this.qTree = null;
     }
     drawGameScene() {
         if (this.shouldHideGameCanvas()) {
@@ -6016,23 +6028,6 @@ setSpect() {
         this.updateMiniMap();
         this.updateStatsHud();
         this.userScore = Math.max(this.userScore, this.calcUserScore());
-        let displayText = '';
-        if (this.userScore > 0) {
-            displayText = 'Score: ' + ~~(this.userScore / 100);
-        }
-        if (displayText) {
-            if (null == this.scoreText) {
-                this.scoreText = new UText(24, '#FFFFFF');
-            }
-            this.scoreText.setValue(displayText);
-            let rendered = this.scoreText.render();
-            let textWidth = rendered.width;
-            this.ctx.globalAlpha = 0.2;
-            this.ctx.fillStyle = '#000000';
-            this.ctx.fillRect(10, 10, textWidth + 20, 34);
-            this.ctx.globalAlpha = 1;
-            this.ctx.drawImage(rendered, 15, 15);
-        }
         var deltatime = Date.now() - oldtime;
         deltatime > 1E3 / 60 ? this.z -= .01 : deltatime < 1E3 / 65 && (this.z += .01);
         .4 > this.z && (this.z = .4);
@@ -6162,6 +6157,95 @@ setSpect() {
             ctx.fill();
         });
     }
+    ensureStickerAtlas() {
+        if (!Game._stickerAtlas) {
+            const im = new Image();
+            im.src = "./img/atlas_common_1.png";
+            Game._stickerAtlas = im;
+        }
+        return Game._stickerAtlas;
+    }
+    drawReaction(ctx, id, cx, cy, rad) {
+        const img = this.ensureStickerAtlas();
+        if (!img.complete || !img.naturalWidth) return;
+        const R = Game._stickerRects;
+        const n = R.length;
+        const idx = ((Math.round(Number(id) || 1) - 1) % n + n) % n;
+        const r = R[idx];
+        ctx.drawImage(img, r[0], r[1], r[2], r[3], cx - rad, cy - rad, rad * 2, rad * 2);
+    }
+    initChatPanel() {
+        const foot = document.querySelector("#gmChat .gm-chat-foot");
+        const inp = document.getElementById("chat_textbox");
+        if (foot && inp && inp.parentElement !== foot) {
+            inp.placeholder = "нажми Enter, чтобы писать…";
+            foot.appendChild(inp);
+        }
+    }
+    initReactionBar() {
+        const bar = document.getElementById("gmStickers");
+        if (!bar || bar.dataset.ready === "1") return;
+        bar.dataset.ready = "1";
+        const R = Game._stickerRects;
+        for (let i = 0; i < R.length; i++) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "gm-stick-btn";
+            btn.title = "Реакция " + (i + 1) + " (клавиша " + (i + 1) + ")";
+            const sp = document.createElement("span");
+            sp.className = "gm-sp gm-stick-ico";
+            const sw = R[i][2], sh = R[i][3], D = 38, k = D / sw;
+            sp.style.width = D + "px";
+            sp.style.height = Math.round(sh * k) + "px";
+            sp.style.backgroundSize = (2048 * k) + "px " + (2048 * k) + "px";
+            sp.style.backgroundPosition = (-R[i][0] * k) + "px " + (-R[i][1] * k) + "px";
+            const num = document.createElement("span");
+            num.className = "gm-stick-num";
+            num.textContent = String(i + 1);
+            btn.append(sp, num);
+            const down = (e) => { e.preventDefault(); this.pressStickerKey(i + 1); };
+            const up = (e) => { if (e) e.preventDefault(); this.releaseStickerKey(i + 1); };
+            btn.addEventListener("pointerdown", down);
+            btn.addEventListener("pointerup", up);
+            btn.addEventListener("pointerleave", up);
+            btn.addEventListener("pointercancel", up);
+            bar.appendChild(btn);
+        }
+    }
+    playerNearFood(node) {
+        const pc = this.playerCells;
+        if (!pc || !pc.length || !node) return false;
+        const nx = node.x != null ? node.x : node.nx;
+        const ny = node.y != null ? node.y : node.ny;
+        const ns = (node.size || node.nSize || 0) * 1.5;
+        for (let i = 0; i < pc.length; i++) {
+            const c = pc[i];
+            if (!c) continue;
+            const cx = c.x != null ? c.x : 0;
+            const cy = c.y != null ? c.y : 0;
+            const rr = (c.size || c.nSize || 0) + ns + 14;
+            const dx = cx - nx, dy = cy - ny;
+            if (dx * dx + dy * dy <= rr * rr) return true;
+        }
+        return false;
+    }
+    getCoins() {
+        if (this._coins == null) {
+            let v = 0;
+            try { v = parseInt(localStorage.getItem("agarCoins") || "0", 10) || 0; } catch (e) { v = 0; }
+            this._coins = Math.max(0, v);
+        }
+        return this._coins;
+    }
+    addCoins(n) {
+        this._coins = Math.max(0, this.getCoins() + (n | 0));
+        try { localStorage.setItem("agarCoins", String(this._coins)); } catch (e) { /* ignore */ }
+        this.renderWalletCoins();
+    }
+    renderWalletCoins() {
+        const v = String(this.getCoins());
+        document.querySelectorAll("#coinWallet .label").forEach(function (el) { el.textContent = v; });
+    }
     foodIsCoin(id) {
         // детерминированно: одна и та же еда всегда либо монета, либо обычная
         let x = (id | 0) ^ 0x9e3779b9;
@@ -6205,23 +6289,19 @@ setSpect() {
         }
     }
     drawBatchedFood() {
+        // Еда рисуется сразу на основном канвасе одним путём на цвет (без offscreen WebGL и полноэкранного blit —
+        // именно он сильно ронял FPS на больших/HiDPI экранах). Монеты — отдельно спрайтом.
         const list = this.nodelist;
-        this.gpuBodies = false;
         if (!list || !list.length) return;
-        const ctx = this.ctx;
         const zoom = this.viewZoom || 1;
-        const gpu = this.ensureCircleGl();
-        const maxPoint = gpu ? gpu.maxPoint : 0;
         const halfW = this.canvasWidth / (2 * zoom);
         const halfH = this.canvasHeight / (2 * zoom);
         const left = this.nodeX - halfW;
         const right = this.nodeX + halfW;
         const top = this.nodeY - halfH;
         const bottom = this.nodeY + halfH;
-        const gpuFood = [];
         const arcFood = [];
         const coinFood = [];
-        let dirty = false;
         for (let i = 0; i < list.length; i++) {
             const node = list[i];
             if (!node || !node.isFood || node.destroyed) continue;
@@ -6230,133 +6310,121 @@ setSpect() {
             if (!(rad > 0)) continue;
             if (node.x + rad < left || node.y + rad < top || node.x - rad > right || node.y - rad > bottom) continue;
             node.drawTime = this.timestamp;
-            if (this.foodIsCoin(node.id)) {
-                coinFood.push(node);
-                continue;
-            }
-            const screenD = Math.max(rad * 2 * zoom, 1);
-            if (!gpu || screenD > maxPoint) {
-                arcFood.push(node);
-                continue;
-            }
-            if (node._gx !== node.x || node._gy !== node.y || node._gs !== rad || node._gc !== node.color) dirty = true;
-            gpuFood.push(node);
-        }
-        let drew = false;
-        if (gpuFood.length && gpu) {
-            const gl = gpu.gl;
-            const need = gpuFood.length * 6;
-            if (gpu.data.length < need) {
-                let cap = gpu.data.length;
-                while (cap < need) cap *= 2;
-                gpu.data = new Float32Array(cap);
-                dirty = true;
-            }
-            if (dirty || gpu.count !== gpuFood.length) {
-                const data = gpu.data;
-                for (let i = 0; i < gpuFood.length; i++) {
-                    const node = gpuFood[i];
-                    const rad = node.size || node.nSize || 20;
-                    const rgb = this.circleRgb(node.color);
-                    const o = i * 6;
-                    data[o] = node.x;
-                    data[o + 1] = node.y;
-                    data[o + 2] = rad;
-                    data[o + 3] = rgb[0];
-                    data[o + 4] = rgb[1];
-                    data[o + 5] = rgb[2];
-                    node._gx = node.x;
-                    node._gy = node.y;
-                    node._gs = rad;
-                    node._gc = node.color;
-                }
-                gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buf);
-                gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, need), gl.DYNAMIC_DRAW);
-                gpu.count = gpuFood.length;
-            }
-            const w = this.canvasWidth || ctx.canvas.width;
-            const h = this.canvasHeight || ctx.canvas.height;
-            if (gpu.canvas.width !== w || gpu.canvas.height !== h) {
-                gpu.canvas.width = w;
-                gpu.canvas.height = h;
-            }
-            gl.viewport(0, 0, w, h);
-            gl.clearColor(0, 0, 0, 0);
-            gl.clear(gl.COLOR_BUFFER_BIT);
-            gl.useProgram(gpu.prog);
-            gl.uniform2f(gpu.loc.cam, this.nodeX, this.nodeY);
-            gl.uniform1f(gpu.loc.zoom, zoom);
-            gl.uniform2f(gpu.loc.screen, w, h);
-            gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buf);
-            gl.enableVertexAttribArray(gpu.loc.pos);
-            gl.vertexAttribPointer(gpu.loc.pos, 2, gl.FLOAT, false, 24, 0);
-            gl.enableVertexAttribArray(gpu.loc.size);
-            gl.vertexAttribPointer(gpu.loc.size, 1, gl.FLOAT, false, 24, 8);
-            gl.enableVertexAttribArray(gpu.loc.color);
-            gl.vertexAttribPointer(gpu.loc.color, 3, gl.FLOAT, false, 24, 12);
-            gl.drawArrays(gl.POINTS, 0, gpuFood.length);
-            drew = true;
-        }
-        this.gpuBodies = false;
-        if (drew) {
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.drawImage(gpu.canvas, 0, 0);
-            ctx.restore();
+            if (this.foodIsCoin(node.id)) coinFood.push(node);
+            else arcFood.push(node);
         }
         if (arcFood.length) this.drawFoodArcs(arcFood);
         if (coinFood.length) this.drawCoinFood(coinFood);
     }
     drawGrid() {
-        // Фон арены (место для клеток): map.png, повторяется в мировых координатах и движется с камерой.
-        // Старая простая сетка-«клетки» полностью убрана.
+        // map.png привязан к карте (мировые координаты): прокручивается и масштабируется вместе с камерой.
+        // Фон лежит в offscreen-кэше, снятом при зуме z0; каждый кадр из него берётся нужный кусок
+        // и растягивается под ТЕКУЩИЙ зум (точно, без квантования) -> плавно, без рывков и пересборок.
         const gctx = this.ctx;
         const gw = this.canvasWidth, gh = this.canvasHeight;
+        let painted = false;
         if (this.showDarkTheme) {
             gctx.fillStyle = "#111111";
             gctx.fillRect(0, 0, gw, gh);
-            return;
-        }
-        if (!Game._mapBgImg) {
-            const mi = new Image();
-            mi.src = "./img/map.png";
-            Game._mapBgImg = mi;
-        }
-        const mimg = Game._mapBgImg;
-        if (mimg.complete && mimg.naturalWidth > 0) {
-            if (!this._mapBgPattern || this._mapBgCtx !== gctx) {
-                const pat = gctx.createPattern(mimg, "repeat");
-                if (pat && pat.setTransform && typeof DOMMatrix !== "undefined") {
-                    try { pat.setTransform(new DOMMatrix().scale(0.5)); } catch (e) { /* ignore */ }
+            painted = true;
+        } else {
+            if (!Game._mapBgImg) {
+                const mi = new Image();
+                mi.src = "./img/map.png";
+                Game._mapBgImg = mi;
+            }
+            const mimg = Game._mapBgImg;
+            if (mimg.complete && mimg.naturalWidth > 0) {
+                const z = this.viewZoom || 1;
+                const baseX = this.mapBoundsReady ? this.leftPos : 0;
+                const baseY = this.mapBoundsReady ? this.topPos : 0;
+                const sizeKey = Math.ceil(gw) + "x" + Math.ceil(gh);
+                const MARGIN = 1.45; // запас кэша по зуму (кэш пересобирается только при зуме в 1.45 раза)
+                const needRebuild = !Game._bgCache || Game._bgSizeKey !== sizeKey || !Game._bgZoom ||
+                    z / Game._bgZoom > MARGIN || Game._bgZoom / z > MARGIN || Game._bgSrc !== mimg.src;
+                if (needRebuild) {
+                    const z0 = z;
+                    const T0 = 256 * z0; // мировой тайл 256 ед. в пикселях кэша
+                    const cv = document.createElement("canvas");
+                    cv.width = Math.ceil(gw * MARGIN + T0) + 2;
+                    cv.height = Math.ceil(gh * MARGIN + T0) + 2;
+                    const cctx = cv.getContext("2d");
+                    const pat = cctx.createPattern(mimg, "repeat");
+                    if (pat && pat.setTransform && typeof DOMMatrix !== "undefined") {
+                        try { pat.setTransform(new DOMMatrix().scale(0.5 * z0)); } catch (e) { /* ignore */ }
+                    }
+                    cctx.fillStyle = pat || "#F2FBFF";
+                    cctx.fillRect(0, 0, cv.width, cv.height);
+                    Game._bgCache = cv;
+                    Game._bgZoom = z0;
+                    Game._bgSizeKey = sizeKey;
+                    Game._bgSrc = mimg.src;
                 }
-                this._mapBgPattern = pat;
-                this._mapBgCtx = gctx;
-            }
-            if (this._mapBgPattern) {
+                const cv = Game._bgCache;
+                const z0 = Game._bgZoom;
+                const T0 = 256 * z0;
+                // размер куска кэша, который соответствует экрану при текущем зуме z
+                const sw = gw * z0 / z, sh = gh * z0 / z;
+                // какая точка кэша должна оказаться в левом-верхнем углу экрана (мировая привязка)
+                // screenX(world) = gw/2 + (world - nodeX) * z ; cacheX = (world - baseX) * z0
+                const c0x = ((this.nodeX - baseX) - gw / (2 * z)) * z0;
+                const c0y = ((this.nodeY - baseY) - gh / (2 * z)) * z0;
+                const sx = ((c0x % T0) + T0) % T0;
+                const sy = ((c0y % T0) + T0) % T0;
                 gctx.save();
-                gctx.fillStyle = this._mapBgPattern;
-                gctx.translate(gw / 2, gh / 2);
-                gctx.scale(this.viewZoom, this.viewZoom);
-                gctx.translate(-this.nodeX, -this.nodeY);
-                gctx.fillRect(
-                    this.nodeX - (gw / 2) / this.viewZoom,
-                    this.nodeY - (gh / 2) / this.viewZoom,
-                    gw / this.viewZoom,
-                    gh / this.viewZoom
-                );
+                gctx.setTransform(1, 0, 0, 1, 0, 0);
+                gctx.imageSmoothingEnabled = true;
+                gctx.drawImage(cv, sx, sy, sw, sh, 0, 0, gw, gh);
                 gctx.restore();
-                return;
+                painted = true;
+            }
+            if (!painted) {
+                gctx.fillStyle = "#F2FBFF";
+                gctx.fillRect(0, 0, gw, gh);
             }
         }
-        gctx.fillStyle = "#F2FBFF";
-        gctx.fillRect(0, 0, gw, gh);
+        this.drawMapBounds(gctx, gw, gh);
+    }
+    drawMapBounds(gctx, gw, gh) {
+        // Граница карты — тёмно-синяя полупрозрачная линия.
+        // Всё за пределами территории арены — тёмная полупрозрачная заливка (фон сквозь неё виден слегка).
+        if (!this.mapBoundsReady) return;
+        const L = this.leftPos, T = this.topPos, R = this.rightPos, B = this.bottomPos;
+        if (!(R > L) || !(B > T)) return;
+        const halfW = (gw / 2) / this.viewZoom, halfH = (gh / 2) / this.viewZoom;
+        const vx0 = this.nodeX - halfW, vy0 = this.nodeY - halfH;
+        const vx1 = this.nodeX + halfW, vy1 = this.nodeY + halfH;
+        gctx.save();
+        gctx.translate(gw / 2, gh / 2);
+        gctx.scale(this.viewZoom, this.viewZoom);
+        gctx.translate(-this.nodeX, -this.nodeY);
+
+        // тёмная заливка вне арены (evenodd: видимая область минус прямоугольник карты)
+        if (vx0 < L || vy0 < T || vx1 > R || vy1 > B) {
+            gctx.beginPath();
+            gctx.rect(vx0 - 20, vy0 - 20, (vx1 - vx0) + 40, (vy1 - vy0) + 40);
+            gctx.rect(L, T, R - L, B - T);
+            gctx.fillStyle = "rgba(6, 20, 48, 0.55)";
+            gctx.fill("evenodd");
+        }
+
+        // тёмно-синяя полупрозрачная граница карты
+        const lw = Math.max(4 / this.viewZoom, 7);
+        gctx.lineJoin = "miter";
+        gctx.strokeStyle = "rgba(16, 48, 112, 0.78)";
+        gctx.lineWidth = lw;
+        gctx.strokeRect(L, T, R - L, B - T);
+        gctx.restore();
     }
     updateStatsHud() {
         const hud = document.getElementById("gmStats");
         if (!hud) return;
-        const alive = this.playerCells.length > 0 && !this.hasOverlay;
+        const alive = this.playerCells.length > 0;
+        if (this._playingCls !== alive) {
+            this._playingCls = alive;
+            document.body.classList.toggle("gm-playing", alive);
+        }
         if (!alive) {
-            this._statStart = 0;
             if (hud._shown !== false) {
                 hud._shown = false;
                 hud.style.display = "none";
@@ -6398,7 +6466,7 @@ setSpect() {
     updateMiniMap() {
         const mapEl = document.getElementById("map");
         if (!mapEl) return;
-        const showPc = window.innerWidth >= 768 && !this.hasOverlay && this.playerCells.length > 0;
+        const showPc = window.innerWidth >= 768 && this.playerCells.length > 0;
         mapEl.classList.toggle("is-visible", showPc);
         mapEl.setAttribute("aria-hidden", showPc ? "false" : "true");
         const mapPing = document.getElementById("mapPing");
@@ -6445,7 +6513,7 @@ setSpect() {
 
         const miniX = Math.round((this.nodeX - this.leftPos) / totalMapWidth * w);
         const miniY = Math.round((this.nodeY - this.topPos) / totalMapHeight * h);
-        const r = 5;
+        const r = 4;
         els.dot.style.transform = "translate3d(" + (miniX - r) + "px," + (miniY - r) + "px,0)";
 
         const colIndex = Math.min(4, Math.max(0, Math.floor(miniX / (w / 5))));
@@ -6460,76 +6528,95 @@ setSpect() {
         }
     }
     drawChatBoard() {
-        if (this.hideChat) {
-            this.chatCanvas = null;
-            return;
-        }
-        this.chatCanvas = document.createElement("canvas");
-        var ctx = this.chatCanvas.getContext("2d");
-        var scaleFactor = Math.min(Math.max(this.canvasWidth / 1200, 0.75), 1);
-        this.chatCanvas.width = 1E3 * scaleFactor;
-        this.chatCanvas.height = 564 * scaleFactor;
-        ctx.scale(scaleFactor, scaleFactor);
-        var nowtime = Date.now();
-        var lasttime = 0;
-        if (this.chatBoard.length >= 1)
-            lasttime = this.chatBoard[this.chatBoard.length - 1].time || nowtime;
-        else return;
-        var deltat = nowtime - lasttime;
-        var baseAlpha = 0.95 * Math.exp(-deltat / 25000);
-        var len = this.chatBoard.length;
-        var from = len - 15;
-        if (from < 0) from = 0;
-
-        const STAR_GAP = 28;
-        const chatEntries = [];
+        this.chatCanvas = null;
+        const list = document.getElementById("gmChatList");
+        if (!list) return;
+        if (this.hideChat) { list.textContent = ""; return; }
+        const darken = (hex) => {
+            const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+            if (!m) return "#8a5a22";
+            const n = parseInt(m[1], 16);
+            return "rgb(" + Math.round(((n >> 16) & 255) * 0.62) + "," + Math.round(((n >> 8) & 255) * 0.62) + "," + Math.round((n & 255) * 0.62) + ")";
+        };
+        const FLAG_STRIPES = {
+            ru: ["#ffffff", "#0039a6", "#d52b1e"],
+            ua: ["#005bbb", "#ffd500"],
+            de: ["#111111", "#dd0000", "#ffce00"],
+            es: ["#aa151b", "#f1bf00", "#aa151b"],
+            pl: ["#ffffff", "#dc143c"],
+            cn: ["#de2910", "#de2910"],
+            sa: ["#006c35", "#006c35"],
+            tr: ["#e30a17", "#e30a17"],
+            gb: ["#012169", "#012169"]
+        };
+        const makeFlag = (tag) => {
+            let code = String(tag || "").toLowerCase();
+            code = code === "en" ? "gb" : code === "uk" ? "ua" : code === "zh" ? "cn" : code === "ar" ? "sa" : code;
+            if (code === "agar") {
+                const im = document.createElement("img");
+                im.src = "./img/agar-favicon.png";
+                im.alt = "";
+                const sp = document.createElement("span");
+                sp.className = "gm-c-flag gm-c-flag-agar";
+                sp.appendChild(im);
+                return sp;
+            }
+            const stripes = FLAG_STRIPES[code];
+            if (!stripes) return null;
+            const sp = document.createElement("span");
+            sp.className = "gm-c-flag";
+            const n = stripes.length;
+            if (n === 1) sp.style.background = stripes[0];
+            else {
+                const stops = stripes.map((c, i) => c + " " + (i * 100 / n).toFixed(2) + "% " + ((i + 1) * 100 / n).toFixed(2) + "%").join(", ");
+                sp.style.background = "linear-gradient(to bottom, " + stops + ")";
+            }
+            return sp;
+        };
+        const myNick = String((this.playerCells[0] && this.playerCells[0].name) || String(this.userNickName || "").split("#")[0] || "").trim().toLowerCase();
+        const len = this.chatBoard.length;
+        const from = Math.max(0, len - 40);
+        list.textContent = "";
         for (let i = from; i < len; i++) {
-            const entry = this.chatBoard[i];
-            const chatName = new UText(CHAT_FONT_SIZE, entry.color);
-            chatName.setValue(entry.name);
-            const nameWidth = chatName.getWidth();
-            const hasLvl = entry.playerLevel != null && entry.playerLevel >= 0;
-            const starPad = hasLvl ? STAR_GAP : 0;
-            const markPad = entry.chatMark ? 20 : 0;
-            const prefixWidth = markPad + starPad + nameWidth + measureChatTextWidth(": ", CHAT_FONT_SIZE);
-            const msgLines = wrapChatMessageLines(entry.message, prefixWidth, CHAT_MAX_WIDTH, CHAT_FONT_SIZE);
-            chatEntries.push({ entry, chatName, nameWidth, msgLines, hasLvl, starPad, markPad });
-        }
-
-        // -8: нижний отступ, чтобы звезда последней строки не резалась краем канваса
-        let yCursor = this.chatCanvas.height / scaleFactor - 8;
-        for (let e = chatEntries.length - 1; e >= 0; e--) {
-            const { entry, chatName, nameWidth, msgLines, hasLvl, starPad, markPad } = chatEntries[e];
-            const blockHeight = msgLines.length * CHAT_LINE_HEIGHT;
-            yCursor -= blockHeight;
-            // Нижние (свежие) сообщения чёткие, чем выше — тем прозрачнее.
-            const fromBottom = chatEntries.length - 1 - e;
-            ctx.globalAlpha = baseAlpha * Math.max(0.22, 1 - 0.72 * fromBottom / 14);
-
-            for (let li = 0; li < msgLines.length; li++) {
-                const lineY = yCursor + li * CHAT_LINE_HEIGHT;
-                if (li === 0) {
-                    let x = CHAT_BASE_X;
-                    if (entry.chatMark) x += this.drawChatMark(ctx, x, lineY + 3, entry.chatMark);
-                    if (hasLvl) {
-                        this.drawLevelStar(ctx, x + 11, lineY + 10, entry.playerLevel, 11, 13);
-                        x += starPad;
+            const e = this.chatBoard[i];
+            const row = document.createElement("div");
+            row.className = "gm-c-msg";
+            const icons = document.createElement("span");
+            icons.className = "gm-c-icons";
+            if (e.chatMark) {
+                const fl = makeFlag(e.chatMark);
+                if (fl) icons.appendChild(fl);
+            }
+            if (e.playerLevel != null && e.playerLevel >= 0) {
+                const lv = document.createElement("span");
+                lv.className = "gm-c-lvl";
+                lv.style.backgroundImage = 'url("./img/lvl_' + this.levelStarTier(e.playerLevel) + '.png")';
+                lv.textContent = String(e.playerLevel);
+                icons.appendChild(lv);
+            }
+            if (icons.childNodes.length) row.appendChild(icons);
+            const body = document.createElement("span");
+            body.className = "gm-c-body";
+            const nm = document.createElement("span");
+            nm.className = "gm-c-name";
+            nm.style.color = darken(e.color);
+            nm.textContent = e.name || "";
+            body.appendChild(nm);
+            body.appendChild(document.createTextNode(": " + (e.message || "")));
+            row.appendChild(body);
+            // упоминание @ник — строка зелёная
+            if (myNick) {
+                const mentions = String(e.message || "").match(/@[^\s,.;:!?()]+/g) || [];
+                for (let mi = 0; mi < mentions.length; mi++) {
+                    if (mentions[mi].slice(1).toLowerCase() === myNick) {
+                        row.classList.add("is-mention");
+                        break;
                     }
-                    const nameImg = chatName.render();
-                    ctx.drawImage(nameImg, x, lineY);
-                    const chatText = new UText(CHAT_FONT_SIZE, "#666666");
-                    chatText.setValue(": " + msgLines[0]);
-                    const textImg = chatText.render();
-                    ctx.drawImage(textImg, x + nameWidth, lineY);
-                } else {
-                    const chatText = new UText(CHAT_FONT_SIZE, "#666666");
-                    chatText.setValue(msgLines[li]);
-                    const textImg = chatText.render();
-                    ctx.drawImage(textImg, CHAT_BASE_X + markPad + starPad, lineY);
                 }
             }
-            yCursor -= 4;
+            list.appendChild(row);
         }
+        list.scrollTop = list.scrollHeight;
     }
     lbMyLevel() {
         let xp = this.accountXp | 0;
@@ -6692,18 +6779,23 @@ setSpect() {
     }
     drawLeaderBoard() {
         this.lbCanvas = null;
-        if (this.leaderBoard.length === 0) return;
-        this.lbCanvas = document.createElement("canvas");
-        var ctx = this.lbCanvas.getContext("2d");
-        var boardLength = 60;
-        var myIdx = this.findMyLeaderboardIndex();
-        var myRank = myIdx >= 0 ? myIdx + 1 : null;
-        var visible = this.leaderBoard.slice(0, 10);
+        const list = document.getElementById("gmBoardList");
+        if (!list) return;
+        const LB_TIER_COLORS = ["#C98A00", "#C98A00", "#C98A00", "#00A6B8", "#00A6B8", "#E04B3A", "#7F8C99", "#333333"];
+        list.textContent = "";
+        if (this.leaderBoard.length === 0) {
+            const em = document.createElement("div");
+            em.className = "gm-b-empty";
+            em.textContent = "Пока никого…";
+            list.appendChild(em);
+            return;
+        }
+        const myIdx = this.findMyLeaderboardIndex();
+        const myRank = myIdx >= 0 ? myIdx + 1 : null;
+        const visible = this.leaderBoard.slice(0, 10);
         if (myRank && myRank > 10) {
-            var myEntry = this.leaderBoard[myIdx];
-            var myLvl = (myEntry && myEntry.level != null && myEntry.level >= 0)
-                ? myEntry.level
-                : this.lbMyLevel();
+            const myEntry = this.leaderBoard[myIdx];
+            const myLvl = (myEntry && myEntry.level != null && myEntry.level >= 0) ? myEntry.level : this.lbMyLevel();
             visible.push({
                 name: this.playerCells[0]?.name || myEntry?.name,
                 id: myEntry?.id ?? this.ownerPlayerId ?? null,
@@ -6712,54 +6804,35 @@ setSpect() {
                 _isMe: true
             });
         }
-        boardLength += 28 * visible.length;
-        // Slightly smaller LB than before
-        var scale = Math.min(0.17 * this.canvasHeight, Math.min(160, 0.24 * this.canvasWidth)) * 0.005;
-        this.lbCanvas.width = 220 * scale;
-        this.lbCanvas.height = boardLength * scale;
-        ctx.scale(scale, scale);
-        ctx.globalAlpha = 0.4;
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(0, 0, 220, boardLength);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = canvasFont(26);
-        ctx.textAlign = "center";
-        ctx.fillText("Leaderboard", 110, 36);
-        ctx.textAlign = "left";
-        ctx.font = canvasFont(16);
-        for (var i = 0; i < visible.length; i++) {
-            var entry = visible[i];
-            var name = entry.name || "An unnamed cell";
-            if (!this.showName) name = "An unnamed cell";
-            var isMe = this.isMyLeaderboardEntry(entry, myRank, i, visible.length);
-            if (isMe && this.playerCells[0]?.name) {
-                name = this.playerCells[0].name;
-            }
+        for (let i = 0; i < visible.length; i++) {
+            const entry = visible[i];
+            let name = entry.name || "Безымянный";
+            if (!this.showName) name = "Безымянный";
+            const isMe = this.isMyLeaderboardEntry(entry, myRank, i, visible.length);
+            if (isMe && this.playerCells[0]?.name) name = this.playerCells[0].name;
             if (window.AgarAntimat && typeof window.AgarAntimat.censor === "function") {
                 name = window.AgarAntimat.censor(name);
             }
-            var y = 64 + 28 * i;
-            var rankNum = (isMe && myRank > 10 && i === visible.length - 1) ? myRank : (i + 1);
-            var rankLabel = (!this.noRanking ? rankNum + ". " : "");
-            ctx.fillStyle = isMe ? "#FFAAAA" : "#FFFFFF";
-            ctx.fillText(rankLabel, 8, y);
-
-            var level = this.lbEntryLevel(entry, isMe);
-            var nameX = 8 + ctx.measureText(rankLabel).width + 3;
+            const row = document.createElement("div");
+            row.className = "gm-b-row" + (isMe ? " is-me" : "");
+            const pos = document.createElement("span");
+            pos.className = "gm-b-pos";
+            const rankNum = (isMe && myRank > 10 && i === visible.length - 1) ? myRank : (i + 1);
+            pos.textContent = (this.noRanking ? "" : rankNum + ".");
+            row.appendChild(pos);
+            const level = this.lbEntryLevel(entry, isMe);
             if (level != null && level >= 0) {
-                var cx = nameX + 12;
-                var cy = y - 5;
-                this.drawLevelStar(ctx, cx, cy, level, 12, 15);
-                nameX += 30;
+                const lv = document.createElement("span");
+                lv.className = "gm-b-star";
+                lv.style.backgroundImage = 'url("./img/lvl_' + this.levelStarTier(level) + '.png")';
+                lv.textContent = String(level);
+                row.appendChild(lv);
             }
-            ctx.font = canvasFont(16);
-            ctx.fillStyle = isMe ? "#FFAAAA" : "#FFFFFF";
-            var maxW = 210 - nameX;
-            while (name.length > 1 && ctx.measureText(name).width > maxW) {
-                name = name.slice(0, -1);
-            }
-            ctx.fillText(name, nameX, y);
+            const nm = document.createElement("span");
+            nm.className = "gm-b-name";
+            nm.textContent = name;
+            row.appendChild(nm);
+            list.appendChild(row);
         }
     }
     normalizeFractlPart(n) {
@@ -6869,9 +6942,9 @@ setSpect() {
         if (this.playerCells.length === 1) {
             this.nodeX = node.x;
             this.nodeY = node.y;
-            // сброс игровой статистики при спавне
-            this._statFood = 0;
-            this._statStart = Date.now();
+            // статистика копится за всю сессию и не сбрасывается при смерти
+            if (!this._statStart) this._statStart = Date.now();
+            if (this._statFood == null) this._statFood = 0;
             this._statLastPaint = 0;
             if (window.AgarAds && typeof window.AgarAds.onPlayerSpawn === "function") {
                 window.AgarAds.onPlayerSpawn();
@@ -6906,8 +6979,14 @@ setSpect() {
             const killedNode = this.nodes[killedId];
             if (!killedNode) continue;
             // 1 съеденная клетка еды = +1 к статистике «еда»
-            if (killedNode.isFood && killer && (killer.isOwn || this.playerCells.indexOf(killer) !== -1)) {
-                this._statFood = (this._statFood || 0) + 1;
+            let killedByMe = false;
+            if (killedNode.isFood) {
+                killedByMe = !!(killer && (killer.isOwn || this.playerCells.indexOf(killer) !== -1));
+                if (killedByMe) this._statFood = (this._statFood || 0) + 1;
+            }
+            // съел еду-монету — +1 монета в кошелёк (по killer'у или по близости к нашей клетке)
+            if (killedNode.isFood && this.foodIsCoin(killedNode.id) && (killedByMe || this.playerNearFood(killedNode))) {
+                this.addCoins(1);
             }
             killedNode.destroy();
             if (!killer) continue;
@@ -7313,7 +7392,10 @@ setSpect() {
                 const foodId = reader.uint16();
                 if (addedFood.has(foodId)) continue;
                 const food = this.nodes[foodId];
-                if (food) food.destroy();
+                if (food) {
+                    if (food.isFood && this.foodIsCoin(food.id) && this.playerNearFood(food)) this.addCoins(1);
+                    food.destroy();
+                }
             }
         }
         if (worldHas(131072)) {
@@ -7333,7 +7415,10 @@ setSpect() {
                 const removeId = reader.uint32();
                 if (addedFood.has(removeId)) continue;
                 const node = this.nodes[removeId];
-                if (node) node.destroy();
+                if (node) {
+                    if (node.isFood && this.foodIsCoin(node.id) && this.playerNearFood(node)) this.addCoins(1);
+                    node.destroy();
+                }
             }
         }
         if (this.ua && this.playerCells.length === 0) {
@@ -7487,7 +7572,6 @@ class UText {
     }
 }
 
-const smoothRender = 0.4;
 const closebord = false;
 
 const Quad = {
@@ -7627,9 +7711,6 @@ class Cell {
         this.currentSticker = null;
         this.stickerActive = false;
         this.flag = 0;
-        this.points = [];
-        this.pointsAcc = [];
-        this.wasSimpleDrawing = true;
         this.setName(uname);
     }
     destroy() {
@@ -7666,71 +7747,6 @@ class Cell {
             this.sizeCache = new UText(this.getNameSize() * 0.5, "#FFFFFF", true, "#000000");
         }
         this.sizeCache.setSize(this.getNameSize() * 0.5);
-    }
-    getNumPoints() {
-        if (this.id === 0) return 16;
-        if (this.isFood || this.isEjected) return 0;
-        let minPoints = this.size < 20 ? 0 : 10;
-        if (this.isVirus) minPoints = 30;
-        let b = this.isVirus ? this.size : this.size * game.viewZoom;
-        b *= game.z;
-        if (this.flag & 32) b *= 0.25;
-        return ~~Math.max(b, minPoints);
-    }
-    createPoints() {
-        const numPoints = this.getNumPoints();
-        while (this.points.length > numPoints) {
-            const idx = ~~(Math.random() * this.points.length);
-            this.points.splice(idx, 1);
-            this.pointsAcc.splice(idx, 1);
-        }
-        if (!this.points.length && numPoints > 0) {
-            this.points.push({ ref: this, size: this.size, x: this.x, y: this.y });
-            this.pointsAcc.push(Math.random() - 0.5);
-        }
-        while (this.points.length < numPoints) {
-            const idx = ~~(Math.random() * this.points.length);
-            const point = this.points[idx];
-            this.points.splice(idx, 0, { ref: this, size: point.size, x: point.x, y: point.y });
-            this.pointsAcc.splice(idx, 0, this.pointsAcc[idx]);
-        }
-    }
-    movePoints() {
-        this.createPoints();
-        const pts = this.points;
-        const acc = this.pointsAcc;
-        const n = pts.length;
-        for (let i = 0; i < n; i++) {
-            const prev = acc[(i - 1 + n) % n];
-            const next = acc[(i + 1) % n];
-            acc[i] += (Math.random() - 0.5) * (this.isAgitated ? 3 : 1);
-            acc[i] = Math.max(Math.min(acc[i] * 0.7, 10), -10);
-            acc[i] = (prev + next + 8 * acc[i]) / 10;
-        }
-        const ref = this;
-        const isVirus = this.isVirus ? 0 : (this.id / 1e3 + game.timestamp / 1e4) % (2 * Math.PI);
-        for (let j = 0; j < n; j++) {
-            let f = pts[j].size;
-            const prev = pts[(j - 1 + n) % n].size;
-            const next = pts[(j + 1) % n].size;
-            if (this.size > 15 && game.qTree && this.size * game.viewZoom > 20 && this.id !== 0) {
-                const x = pts[j].x, y = pts[j].y;
-                let collide = false;
-                game.qTree.retrieve2(x - 5, y - 5, 10, 10, a => {
-                    if (a.ref !== ref && (x - a.x) ** 2 + (y - a.y) ** 2 < 625) collide = true;
-                });
-                if (!collide && (x < game.leftPos || y < game.topPos || x > game.rightPos || y > game.bottomPos)) collide = true;
-                if (collide) acc[j] = Math.max(0, acc[j]) - 1;
-            }
-            f = Math.max(0, f + acc[j]);
-            f = this.isAgitated ? (19 * f + this.size) / 20 : (12 * f + this.size) / 13;
-            pts[j].size = (prev + next + 8 * f) / 10;
-            const angle = (2 * Math.PI / n) * j;
-            let radius = pts[j].size;
-            if (this.isVirus && j % 2 === 0) radius += 5;
-            pts[j].x = this.x + Math.cos(angle + isVirus) * radius;
-            pts[j].y = this.y + Math.sin(angle + isVirus) * radius;
-        }
     }
     updatePos() {
         if (this.id === 0) return 1;
@@ -7780,9 +7796,10 @@ class Cell {
         const Rc = R - r;               // радиус окружности центров лопастей
         const step = (Math.PI * 2) / LOBES;
         const d = 2 * Rc * Math.sin(Math.PI / LOBES);
-        // угол дуги лопасти: от точки пересечения с соседней лопастью до неё же
-        const beta = Math.acos(Math.max(-1, Math.min(1, d / (2 * r)))) + step / 2;
-        const rot = ((this.id % 97) * 0.37) + (game.timestamp || 0) * 0.00003;
+        // угол дуги лопасти (от её центра): от точки стыка с предыдущей лопастью до стыка со следующей
+        const beta = Math.PI / 2 + step / 2 - Math.acos(Math.max(-1, Math.min(1, d / (2 * r))));
+        // угол поворота обязательно в пределах 0..2PI: огромные значения ломают ctx.arc
+        const rot = (((this.id % 97) * 0.37) + (game.timestamp || 0) * 0.00003) % (Math.PI * 2);
         const light = this.mixColor(this.color, "#ffffff", 0.32);
         const dark = this.mixColor(this.color, "#000000", 0.12);
         const edge = this.mixColor(this.color, "#000000", 0.26);
@@ -7810,14 +7827,6 @@ class Cell {
     drawOneCell(ctx) {
         if (!this.shouldRender() || this.isFood) return;
 
-        const simpleRender = this.id !== 0 && !this.isAgitated && smoothRender > game.viewZoom || this.getNumPoints() < 10;
-
-        if (!simpleRender && this.wasSimpleDrawing) this.points.forEach(p => p.size = this.size);
-
-        let bigPointSize = this.size;
-        if (!this.wasSimpleDrawing) this.points.forEach(p => bigPointSize = Math.max(bigPointSize, p.size));
-        this.wasSimpleDrawing = simpleRender;
-
         ctx.save();
         this.drawTime = game.timestamp;
         this.updatePos();
@@ -7828,25 +7837,19 @@ class Cell {
         ctx.lineCap = "round";
         ctx.lineJoin = this.isVirus ? "miter" : "round";
         ctx.fillStyle = this.color;
-        ctx.strokeStyle = simpleRender ? this.color : this.getStrokeColor();
+        ctx.strokeStyle = this.color;
         if (this.isVirus) {
             // вирус — «цветочек» с 16 круглыми лопастями, цвет берётся из this.color
-            if (!simpleRender) this.movePoints();
             this.drawVirusShape(ctx, renderSize, closebord);
         } else {
+            // клетки — всегда простой ровный круг (сложная деформируемая форма удалена)
             ctx.beginPath();
-            if (simpleRender) {
-                ctx.arc(this.x, this.y, renderSize, 0, 2 * Math.PI);
-            } else {
-                this.movePoints();
-                ctx.moveTo(this.points[0].x, this.points[0].y);
-                this.points.forEach(p => ctx.lineTo(p.x, p.y));
-            }
+            ctx.arc(this.x, this.y, renderSize, 0, 2 * Math.PI);
             ctx.closePath();
             if (!closebord) ctx.stroke();
             ctx.fill();
 
-            const skinSz = simpleRender ? renderSize : bigPointSize;
+            const skinSz = renderSize;
             let skinImg = null;
             if (game.showSkin && this.name) {
                 skinImg = game.getSkinForNick(this.name);
@@ -7866,14 +7869,10 @@ class Cell {
         }
 
         if (game.showStickers && this.stickerActive && this.currentSticker && !this.isFood && !this.isVirus && !this.isEjected) {
-            const stickerImg = game.getStickerImage(this.name, this.currentSticker);
-            if (stickerImg && stickerImg.complete && stickerImg.width > 0) {
-                ctx.save();
-                ctx.clip();
-                const sz = this.size || renderSize;
-                ctx.drawImage(stickerImg, 0, 0, stickerImg.width, stickerImg.height, this.x - sz, this.y - sz, sz * 2, sz * 2);
-                ctx.restore();
-            }
+            // реакция-эмодзи парит НАД клеткой (а не рисуется на скине)
+            const sz = this.size || renderSize;
+            const faceR = Math.max(sz * 0.30, 12);
+            game.drawReaction(ctx, this.currentSticker, this.x, this.y - sz - faceR * 0.92, faceR);
         }
 
         const isPlayer = game.playerCells.includes(this);
@@ -7909,6 +7908,18 @@ class Cell {
     }
 }
 
+// Реакции 1..9 — вырезки из img/atlas_common_1.png: [sx, sy, sw, sh]
+Game._stickerRects = [
+    [268, 376, 240, 240],   // 1 — злой @#$!
+    [20, 632, 220, 224],    // 2 — в очках
+    [276, 1396, 216, 228],  // 3 — смех
+    [280, 118, 212, 224],   // 4 — влюблённый
+    [20, 116, 220, 232],    // 5 — грустный
+    [20, 1132, 220, 236],   // 6 — чёртик
+    [0, 1388, 256, 260],    // 7 — кот
+    [1738, 1808, 216, 204], // 8 — плачет
+    [398, 1714, 342, 334]   // 9 — мёртвый (X_X)
+];
 const game = new Game();
 window.game = game;
 function startGame() {
@@ -7922,87 +7933,20 @@ if (document.readyState === "loading") {
 }
 </script>
     
-    <!-- Yandex.RTB -->
-    <script>window.yaContextCb = window.yaContextCb || [];</script>
-    <script src="https://yandex.ru/ads/system/context.js" async></script>
+    <!-- Yandex RTB реклама отключена (не используется) -->
     <script>
-/**
- * РСЯ (Yandex RTB) — vkagar.ru
- * Только баннеры (без полноэкранных). Можно размещать на /.
- *
- * ID блоков: https://partner.yandex.ru → Реклама на сайтах → Блоки
- */
 (function () {
     "use strict";
-
-    var CFG = {
-        bannerMenu: "R-A-17463228-13",
-        sidebarLeft: "R-A-17463228-14",
-        sidebarRight: "R-A-17463228-15",
-        stripBottom: "R-A-17463228-13",
-    };
-
-    window.AGAR_RSYA = CFG;
-
-    function hasId(id) {
-        return typeof id === "string" && id.indexOf("R-A-") === 0;
-    }
-
-    function whenYa(fn) {
-        window.yaContextCb = window.yaContextCb || [];
-        window.yaContextCb.push(fn);
-    }
-
-    function renderBanner(blockId, renderTo) {
-        if (!hasId(blockId)) return;
-        var el = document.getElementById(renderTo);
-        if (!el) return;
-        el.innerHTML = "";
-        whenYa(function () {
-            try {
-                Ya.Context.AdvManager.render({
-                    blockId: blockId,
-                    renderTo: renderTo,
-                });
-            } catch (e) {
-                console.warn("[RSYa] banner", blockId, e);
-            }
-        });
-    }
-
-    function renderBanners() {
-        renderBanner(CFG.bannerMenu, "yandex_rtb_banner_menu");
-        renderBanner(CFG.sidebarLeft, "yandex_rtb_sidebar_left");
-        renderBanner(CFG.sidebarRight, "yandex_rtb_sidebar_right");
-        renderBanner(CFG.stripBottom, "yandex_rtb_strip_bottom");
-    }
-
-    var AgarAds = {
-        config: CFG,
-
-        init: function () {
-            renderBanners();
-        },
-
+    window.AgarAds = {
+        init: function () {},
         onPlayerSpawn: function () {},
-
         onPlayerDeath: function () {
-            renderBanners();
             if (window.AgarPlayGate && typeof window.AgarPlayGate.lockAfterDeath === "function") {
                 window.AgarPlayGate.lockAfterDeath();
             }
         },
-
-        refreshBanners: renderBanners,
+        refreshBanners: function () {}
     };
-
-    window.AgarAds = AgarAds;
-
-    document.addEventListener("DOMContentLoaded", function () {
-        whenYa(function () {
-            AgarAds.init();
-        });
-    });
 })();
 </script>
     <script>
@@ -8190,7 +8134,7 @@ if (document.readyState === "loading") {
    ============================================================ */
 #overlays.overlays-visible { background: rgba(190, 220, 250, 0.12) !important; }
 #overlays .rtb-sidebar, #overlays .rtb-bottom { display: none !important; }
-#overlays.overlays-visible #chat_textbox, #overlays.overlays-visible ~ #chat_textbox { display: none !important; }
+#overlays.overlays-visible:not(.overlays-dark) ~ #chat_textbox { display: none !important; }
 header#mainui-header { display: none !important; }
 
 #background {
@@ -8970,6 +8914,248 @@ header#mainui-header { display: none !important; }
 #helloDialog.gm .gm-coins:hover { border-color: #DDB55E; }
 #helloDialog.gm .gm-coins .label { font-size: 22px; font-weight: 800; color: #6b4a12; line-height: 1; }
 #helloDialog.gm .gm-rate-head { padding: 2px 6px 4px 10px; }
+
+/* ============================================================
+   СТАТИСТИКА СВЕРХУ СЛЕВА (на месте старого Score) + кошелёк
+   ============================================================ */
+#gmStats { left: 14px; top: 14px; bottom: auto; }
+#gmStats .gm-stat b { white-space: nowrap; }
+#gmStats .gm-stat-heart { width: 22px; height: 22px; flex: 0 0 auto; display: block; filter: drop-shadow(0 1px 0 rgba(120, 20, 40, .25)); }
+#helloDialog.gm .gm-coins {
+  width: 196px; height: 46px; margin: 10px auto 0; padding: 0 16px 0 8px;
+  justify-content: flex-start; gap: 26px;
+}
+
+/* кошелёк: число сразу после монеты (перебиваем старое абсолютное .label) */
+#helloDialog.gm .gm-coins { gap: 16px; }
+#helloDialog.gm .gm-coins .label {
+  position: static; right: auto; top: auto; width: auto; min-width: 0;
+  text-align: left; overflow: visible; text-overflow: clip; line-height: 1;
+}
+
+/* кошелёк: монета и число левее, число вплотную к монете */
+#helloDialog.gm .gm-coins { width: 176px; gap: 8px; padding: 0 12px 0 4px; }
+
+/* затемнение фона, когда меню открыто поверх игрового поля (Esc / после смерти) */
+#overlays.overlays-visible.overlays-dark { background: rgba(8, 16, 30, 0.62) !important; }
+
+/* при меню поверх игры (Esc) HUD (статистика, миникарта, чат) остаётся ПОД тёмным фоном меню */
+
+/* XP-бар: ровный читаемый текст по центру */
+#helloDialog.gm #progressBar .progress-bar-container { height: 22px; }
+#helloDialog.gm #progressBar .progress-bar-text {
+  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+  font-size: 12.5px; font-weight: 800; letter-spacing: .15px; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 0 6px; box-sizing: border-box;
+  white-space: nowrap;
+}
+
+/* уровень в синем кружке: строго по центру */
+#helloDialog.gm .gm-xp-lvl { line-height: 1; padding: 0; margin: 0; text-align: center; font-size: 14px; }
+
+/* Esc-меню: затемнение лежит ПОД HUD, HUD — ПОД панелями меню
+   (раньше #overlays создавал общий stacking context и HUD оказывался поверх меню) */
+#overlays.overlays-visible.overlays-dark {
+  background: transparent !important;
+  z-index: auto;
+  pointer-events: none;
+}
+#overlays.overlays-dark::before {
+  content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+  background: rgba(8, 16, 30, 0.62); pointer-events: none; z-index: 40;
+}
+#overlays.overlays-dark #helloDialog.gm { z-index: 300; pointer-events: auto; }
+
+/* аватар слева: фото img/avatar.png (круглое), пока файла нет — запасной жёлтый смайлик */
+#helloDialog.gm .gm-avatar {
+  background-image: url("./img/avatar.png"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23FFD21F' stroke='%23E6A700' stroke-width='3'/%3E%3Ccircle cx='33' cy='39' r='6.2' fill='%237A4A00'/%3E%3Ccircle cx='67' cy='39' r='6.2' fill='%237A4A00'/%3E%3Cpath d='M27 57 Q50 86 73 57 Z' fill='%23fff' stroke='%23E3C56B' stroke-width='2'/%3E%3C/svg%3E");
+  background-size: cover, 88% 88%;
+  background-position: center center, center center;
+  background-repeat: no-repeat, no-repeat;
+  background-color: #FFF6DA;
+}
+#helloDialog.gm .gm-avatar .gm-face { display: none; }
+
+/* ============================================================
+   ИГРОВОЙ HUD: статистика (слева-снизу), рейтинг (справа-сверху),
+   чат (справа под рейтингом), панель реакций (снизу по центру)
+   ============================================================ */
+#gmStats {
+  left: 12px; bottom: 12px; top: auto; gap: 8px;
+  padding: 11px 16px 11px 12px; border-radius: 14px;
+  background: rgba(251, 239, 201, .92); border: 2px solid #E7C273;
+  box-shadow: 0 4px 0 rgba(110, 75, 20, .18), 0 8px 18px rgba(20, 50, 90, .18);
+  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+}
+#gmStats .gm-stat { gap: 10px; }
+#gmStats .gm-stat b { font: 800 21px/1 "Segoe UI", Roboto, Arial, sans-serif; color: #5a4014; min-width: 48px; text-shadow: none; }
+#gmStats .gm-stat-heart { width: 24px; height: 24px; }
+#gmStats .gm-sp { width: 26px; height: 26px; background-size: 267.6px 267.6px; }
+#gmStats .gm-ico-food { background-position: -66.78px -76.42px; }
+#gmStats .gm-ico-mass { background-position: -94.07px -108.17px; }
+
+#gmRightHud {
+  position: fixed; right: 12px; top: 12px; z-index: 30; width: 230px;
+  display: none; flex-direction: column; gap: 10px;
+  max-height: calc(100vh - 24px); pointer-events: none;
+  font-family: "Segoe UI", Roboto, Arial, sans-serif;
+}
+body.gm-playing #gmRightHud { display: flex; }
+.gm-hud-panel {
+  pointer-events: auto; overflow: hidden;
+  background: rgba(251, 239, 201, .93); border: 2px solid #E7C273; border-radius: 14px;
+  box-shadow: 0 4px 0 rgba(110, 75, 20, .16), 0 8px 18px rgba(20, 50, 90, .16);
+  color: #5a4014; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+}
+.gm-hud-title {
+  padding: 9px 12px 5px; font-size: 15px; font-weight: 800; color: #b07a12;
+  display: flex; align-items: center; gap: 6px; line-height: 1.1;
+}
+.gm-hud-title span { color: #F2B100; font-size: 17px; line-height: 1; }
+#gmBoardList { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.gm-b-row { display: flex; align-items: baseline; gap: 5px; font-size: 13px; font-weight: 700; line-height: 1.5; white-space: nowrap; min-width: 0; }
+.gm-b-pos { flex: 0 0 auto; color: #8a6a2a; font-weight: 800; }
+.gm-b-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 800; color: #5a4014; }
+.gm-b-lvl { flex: 0 0 auto; font-weight: 800; }
+.gm-b-row.is-me .gm-b-name { color: #d64545; }
+.gm-b-empty { padding: 4px 0 6px; font-size: 12px; color: #a5874a; font-weight: 700; }
+
+#gmChat { display: none; flex-direction: column; min-height: 110px; max-height: 38vh; }
+body.gm-playing #gmChat { display: flex; }
+#gmChatList {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 9px 12px 4px;
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: 12px; line-height: 1.35; font-weight: 600; color: #6b5a3a;
+}
+#gmChatList::-webkit-scrollbar { width: 5px; }
+#gmChatList::-webkit-scrollbar-thumb { background: rgba(180, 140, 70, .5); border-radius: 5px; }
+.gm-c-msg { word-break: break-word; }
+.gm-c-name { font-weight: 800; }
+.gm-chat-foot { flex: 0 0 auto; padding: 6px 9px 9px; }
+#gmChat #chat_textbox {
+  position: static; display: block; width: 100%; height: 32px; margin: 0; padding: 0 10px;
+  left: auto; bottom: auto; right: auto; text-indent: 0; z-index: auto; transition: none;
+  border: 2px solid #E3C98F; border-radius: 9px; background: rgba(255, 255, 255, .9);
+  color: #4a3410; font: 700 12px "Segoe UI", Roboto, Arial, sans-serif; outline: none;
+}
+#gmChat #chat_textbox::placeholder { color: #a5874a; font-weight: 600; }
+#gmChat #chat_textbox:focus { border-color: #F0A400; box-shadow: 0 0 0 3px rgba(240, 164, 0, .18); }
+
+#gmStickers {
+  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 30;
+  display: none; align-items: flex-end; gap: 7px;
+}
+body.gm-playing #gmStickers { display: flex; }
+.gm-stick-btn {
+  position: relative; width: 38px; height: 38px; padding: 0; border: 0; background: transparent;
+  cursor: pointer; touch-action: none; transition: transform .1s ease;
+}
+.gm-stick-btn:hover { transform: translateY(-3px) scale(1.08); }
+.gm-stick-btn:active { transform: scale(.95); }
+.gm-stick-btn .gm-sp { display: block; width: 38px; height: 38px; filter: drop-shadow(0 2px 2px rgba(20, 40, 80, .4)); }
+.gm-stick-num {
+  position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%);
+  min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
+  background: #fff; color: #5a4014; font: 800 9.5px/15px "Segoe UI", Arial, sans-serif;
+  text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+}
+/* в обычном меню HUD скрыт */
+#overlays.overlays-visible:not(.overlays-dark) ~ #gmRightHud,
+#overlays.overlays-visible:not(.overlays-dark) ~ #gmStickers,
+#overlays.overlays-visible:not(.overlays-dark) ~ #gmStats { display: none !important; }
+
+/* ============================================================
+   МИНИКАРТА (слева сверху, кремовый стиль), ЧАТ (снизу справа),
+   флаги/уровни/упоминания в чате, панель реакций левее
+   ============================================================ */
+#map {
+  left: 12px; top: 12px; right: auto; bottom: auto;
+  width: 150px; height: 170px; padding: 6px 5px 4px;
+  background: rgba(251, 239, 201, .92);
+  border: 2px solid #E7C273; border-radius: 14px;
+  box-shadow: 0 4px 0 rgba(110, 75, 20, .16), 0 8px 18px rgba(20, 50, 90, .16);
+  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+}
+#mapPing { height: 20px; line-height: 20px; text-align: center; color: #8a6a2a; font: 800 11px "Segoe UI", Roboto, Arial, sans-serif; }
+.map-container > div { color: rgba(90, 64, 20, .55); font-family: "Segoe UI", Roboto, Arial, sans-serif; font-weight: 800; }
+#mapposition { background: #E05353; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+
+#gmChat { position: fixed; right: 12px; bottom: 10px; top: auto; width: 230px; max-height: 42vh; min-height: 120px; }
+.gm-c-flag {
+  display: inline-block; width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px;
+  border-radius: 2px; box-shadow: 0 0 0 1px rgba(90, 60, 20, .3); overflow: hidden; flex: 0 0 auto;
+}
+.gm-c-flag img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 2px; }
+.gm-c-flag-agar { background: #fff; }
+.gm-c-lvl {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 20px; margin-right: 4px; vertical-align: -4px; flex: 0 0 auto;
+  background-position: center; background-size: contain; background-repeat: no-repeat;
+  font: 800 9px/1 "Segoe UI", Arial, sans-serif; color: #fff;
+  text-shadow: 0 0 2px #000, 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000;
+}
+.gm-c-msg { font-size: 12px; line-height: 1.45; }
+.gm-c-msg.is-mention, .gm-c-msg.is-mention .gm-c-name { color: #1f8a3a !important; font-weight: 800; }
+
+/* реакции: сдвигаем панель на 30% влево (центр с 50% на 20%) */
+#gmStickers { left: max(20%, 380px); }
+
+/* ============================================================
+   МИНИКАРТА меньше, ping/fps в тон секторов, панели на 20% прозрачнее
+   ============================================================ */
+#map {
+  left: 10px; top: 10px; width: 118px; height: 132px; padding: 4px 5px 4px;
+  background: rgba(251, 239, 201, .8);
+  border-radius: 12px;
+}
+#map #mapPing {
+  height: 16px; line-height: 16px; padding: 0; margin: 0; text-align: center;
+  background: transparent; color: #8a6a2a !important;
+  font: 800 10px "Segoe UI", Roboto, Arial, sans-serif !important;
+  letter-spacing: 0;
+}
+#map .map-container { width: 106px; height: 106px; margin: 0 auto; }
+#map .map-container > div { font-size: 9px; color: rgba(90, 64, 20, .6); }
+#map #mapposition { width: 8px; height: 8px; }
+.gm-hud-panel { background: rgba(251, 239, 201, .8); }
+
+/* ============================================================
+   ЧАТ: аккуратные строки (иконки не переносятся), favicon agar без рамки,
+   LEADERBOARD: звёзды уровней
+   ============================================================ */
+#gmChat { width: 230px; box-sizing: border-box; } /* как leaderboard: ровно ширина #gmRightHud с рамкой */
+.gm-c-msg { display: flex; align-items: flex-start; gap: 5px; font-size: 12.5px; line-height: 1.4; }
+.gm-c-icons { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; margin-top: 1px; }
+.gm-c-body { flex: 1 1 auto; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.gm-c-flag {
+  display: inline-block; width: 17px; height: 12px; margin: 0; flex: 0 0 auto;
+  border-radius: 2px; box-shadow: 0 0 0 1px rgba(90, 60, 20, .45); overflow: hidden;
+  background-size: cover; background-position: center;
+}
+.gm-c-flag img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 2px; }
+.gm-c-flag-agar {
+  width: 16px; height: 16px; box-shadow: none !important; border-radius: 0; overflow: visible; background: transparent;
+}
+.gm-c-flag-agar img { width: 16px; height: 16px; object-fit: contain; border-radius: 0; }
+.gm-c-lvl {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 23px; height: 21px; margin: 0; flex: 0 0 auto;
+  background-position: center; background-size: contain; background-repeat: no-repeat;
+  font: 800 9px/1 "Segoe UI", Arial, sans-serif; color: #fff;
+  text-shadow: 0 0 2px #000, 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000;
+}
+
+.gm-b-row { align-items: center; gap: 4px; }
+.gm-b-star {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 18px; background-position: center; background-size: contain; background-repeat: no-repeat;
+  font: 800 8.5px/1 "Segoe UI", Arial, sans-serif; color: #fff;
+  text-shadow: 0 0 2px #000, 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000;
+}
 </style>
 </head>
 <body>
@@ -9235,8 +9421,21 @@ header#mainui-header { display: none !important; }
 <div id="gmStats" aria-hidden="true">
   <div class="gm-stat"><span class="gm-sp gm-ico-food"></span><b id="gmStatFood">0</b></div>
   <div class="gm-stat"><span class="gm-sp gm-ico-mass"></span><b id="gmStatMass">0</b></div>
-  <div class="gm-stat"><span class="gm-sp gm-ico-heart"></span><b id="gmStatTime">00:00</b></div>
+  <div class="gm-stat"><svg class="gm-stat-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.2s-7.6-4.7-10.1-9.4C.4 8.6 2 4.7 5.5 3.8 7.8 3.2 10.1 4.2 12 6.4c1.9-2.2 4.2-3.2 6.5-2.6 3.5.9 5.1 4.8 3.6 8-2.5 4.7-10.1 9.4-10.1 9.4z" fill="#F0446A" stroke="#C92A4E" stroke-width="1.2" stroke-linejoin="round"/></svg><b id="gmStatTime">00:00</b></div>
 </div>
+
+<div id="gmRightHud">
+  <div id="gmBoard" class="gm-hud-panel">
+    <div class="gm-hud-title"><span>★</span> Рейтинг</div>
+    <div id="gmBoardList" class="gm-board-list"></div>
+  </div>
+  <div id="gmChat" class="gm-hud-panel">
+    <div id="gmChatList" class="gm-chat-list"></div>
+    <div class="gm-chat-foot"></div>
+  </div>
+</div>
+
+<div id="gmStickers" aria-label="Реакции"></div>
 
 <canvas id="canvas"></canvas>
 <style>
@@ -10365,7 +10564,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const GUEST_AVATAR = "./img/profilepic_guest.png";
-    const CAB_AVATAR = "https://agar.su/skins/4.png";
+    const CAB_AVATAR = "https://api.agar.su/skins/4.png";
 
     function firstLkNick() {
         const rows = Array.isArray(state.nicknames) ? state.nicknames : [];
@@ -10429,13 +10628,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const menuFill = $("#progressBar .progress-bar");
         const menuText = $("#progressBar .progress-bar-text");
+        const menuLvl = $("#progressBar .gm-xp-lvl");
         const logged = !!getAccountToken();
         if (!logged) {
             if (menuFill) menuFill.style.width = "0%";
-            if (menuText) menuText.textContent = "0/100 XP";
+            if (menuText) menuText.textContent = "Опыт: 0/100";
+            if (menuLvl) { menuLvl.textContent = "1"; menuLvl.style.fontSize = "14px"; }
         } else {
             if (menuFill) menuFill.style.width = p.pct.toFixed(1) + "%";
             if (menuText) menuText.textContent = state.xp + "/" + p.next + " XP";
+            if (menuLvl) {
+                menuLvl.textContent = String(p.level);
+                menuLvl.style.fontSize = p.level >= 100 ? "10px" : (p.level >= 10 ? "12.5px" : "14px");
+            }
         }
 
         if (el.xpFill) el.xpFill.style.width = p.pct.toFixed(1) + "%";
