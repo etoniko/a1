@@ -4805,6 +4805,15 @@ getSkinForNick(nick) {
     }
 setNick(arg) {
     this.userNickName = arg;
+    try {
+        const rawArg = String(arg || "");
+        const hashIdx = rawArg.indexOf("#");
+        const nickToSave = hashIdx >= 0 ? rawArg.slice(0, hashIdx) : rawArg;
+        const passToSave = hashIdx >= 0 ? rawArg.slice(hashIdx + 1) : "";
+        const cookieExp = new Date(Date.now() + 7 * 86400000).toUTCString();
+        document.cookie = "userNick=" + encodeURIComponent(nickToSave) + (nickToSave ? "; expires=" + cookieExp : "; expires=Thu, 01 Jan 1970 00:00:00 GMT") + "; path=/";
+        document.cookie = "userPass=" + encodeURIComponent(passToSave) + (passToSave ? "; expires=" + cookieExp : "; expires=Thu, 01 Jan 1970 00:00:00 GMT") + "; path=/";
+    } catch (e) {}
     this.hideOverlays();
     if (!this.connectShown) {
         this.connectShown = true;
@@ -8431,9 +8440,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!showPass) passInput.value = '';
     }
 
-    // No saved nick/pass — clear old cookies and never persist
-    setCookie('userNick', '', -1);
-    setCookie('userPass', '', -1);
+    const savedNick = getCookie('userNick') || '';
+    const savedPass = getCookie('userPass') || '';
 
     fetch('https://api.agar.su/pass.txt', { cache: 'no-store' })
         .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
@@ -8441,7 +8449,13 @@ document.addEventListener('DOMContentLoaded', () => {
             allowedNicks = data.split('\n')
                 .map(n => normalizeNick(n))
                 .filter(n => n !== '');
-            checkNickStatus(nickInput.value.trim());
+            if (savedNick) {
+                nickInput.value = savedNick;
+                checkNickStatus(savedNick);
+            } else {
+                checkNickStatus(nickInput.value.trim());
+            }
+            if (savedPass) passInput.value = savedPass;
         })
         .catch(err => console.error('Ошибка загрузки pass.txt:', err));
 
