@@ -7495,6 +7495,65 @@ const Quad = {
     }
 };
 
+var SKIN_STRIP_MS = 50;
+var SKIN_NICK_FRAMES = {
+    "cursed": 71,
+    "whylampy": 125,
+    "misunderstanding": 67
+};
+var DEFAULT_TRANSPARENT = [ "liqwid", "⟨本⟩ Itana.", "†Ĵώâ4ќâ†","g","Uroboros","ww","demons","nr","root","nomassforyou","soundcloud","misunderstanding"];
+var DEFAULT_TRANSPARENT_SET = new Set(DEFAULT_TRANSPARENT.map(function (name) { return name.toLowerCase(); }));
+function normalizeSkinNick(nick) {
+    if (!nick) return "";
+    let n = String(nick).trim();
+    if (n.startsWith("[")) {
+        const endIndex = n.indexOf("]");
+        if (endIndex === -1) return "";
+        const innerNick = n.substring(1, endIndex).trim();
+        if (!innerNick || innerNick !== n.substring(1, endIndex)) return "";
+        return `[${innerNick}]`.toLowerCase();
+    }
+    if (!n || n.trim() !== n) return "";
+    return n.toLowerCase();
+}
+var skinNickFrameMs = new Map;
+Object.keys(SKIN_NICK_FRAMES).forEach(function (nick) {
+    const ms = SKIN_NICK_FRAMES[nick] | 0;
+    const key = normalizeSkinNick(nick);
+    if (key && ms > 0) skinNickFrameMs.set(key, ms);
+});
+function skinStripMsForNick(nick) {
+    const key = normalizeSkinNick(String(nick || "").replace(/<[^>]*>/g, ""));
+    const ms = key && skinNickFrameMs.get(key);
+    return ms > 0 ? ms : SKIN_STRIP_MS;
+}
+function getSkinStripInfo(img) {
+    if (!img) return { isStrip: false, frames: 1, fw: 0, fh: 0 };
+    var fw = img.naturalWidth || img.width || 0;
+    var fh = img.naturalHeight || img.height || 0;
+    if (fw <= 0 || fh <= 0) return { isStrip: false, frames: 1, fw: fw, fh: fh };
+    var frames = fw > fh ? Math.max(1, Math.floor(fw / fh)) : 1;
+    return { isStrip: frames > 1, frames: frames, fw: fw, fh: fh };
+}
+function getSkinStripFrameIndex(frames, now, frameMs) {
+    if (!frames || frames <= 1) return 0;
+    var ms = frameMs > 0 ? frameMs : SKIN_STRIP_MS;
+    return Math.floor((now != null ? now : Date.now()) / ms) % frames;
+}
+function getSkinStripSourceRect(img, now, frameMs) {
+    var info = getSkinStripInfo(img);
+    if (!info.fw || !info.fh) return { sx: 0, sy: 0, sw: 0, sh: 0, frame: 0, frames: 1 };
+    if (!info.isStrip) return { sx: 0, sy: 0, sw: info.fw, sh: info.fh, frame: 0, frames: 1 };
+    var frame = getSkinStripFrameIndex(info.frames, now, frameMs);
+    return { sx: frame * info.fh, sy: 0, sw: info.fh, sh: info.fh, frame: frame, frames: info.frames };
+}
+function drawSkinStripImage(ctx, img, dx, dy, dw, dh, now, frameMs) {
+    if (!ctx || !img) return;
+    var r = getSkinStripSourceRect(img, now, frameMs);
+    if (r.sw <= 0 || r.sh <= 0) return;
+    ctx.drawImage(img, r.sx, r.sy, r.sw, r.sh, dx, dy, dw, dh);
+}
+
 class Cell {
     constructor(uid, ux, uy, usize, ucolor, uname) {
         this.id = uid;
@@ -7675,11 +7734,18 @@ class Cell {
         let renderSize = this.size;
         if (renderSize === 0) renderSize = 20;
 
+        let skinImg = null;
+        if (game.showSkin && this.name) {
+            skinImg = game.getSkinForNick(this.name);
+        }
+        const wantTransp = !!(game.showSkin && !this.isVirus && DEFAULT_TRANSPARENT_SET.has(String(this.name || "").toLowerCase()));
+        const isTransp = !!(wantTransp && skinImg);
+
         ctx.lineWidth = closebord ? 0 : 10;
         ctx.lineCap = "round";
         ctx.lineJoin = this.isVirus ? "miter" : "round";
-        ctx.fillStyle = this.color;
-        ctx.strokeStyle = simpleRender ? this.color : this.getStrokeColor();
+        ctx.fillStyle = isTransp ? "rgba(0,0,0,0)" : this.color;
+        ctx.strokeStyle = isTransp ? "rgba(0,0,0,0)" : (simpleRender ? this.color : this.getStrokeColor());
         ctx.beginPath();
         if (simpleRender) {
             ctx.arc(this.x, this.y, renderSize, 0, 2 * Math.PI);
@@ -7693,20 +7759,11 @@ class Cell {
         ctx.fill();
 
         const skinSz = simpleRender ? renderSize : bigPointSize;
-        let skinImg = null;
-        if (game.showSkin && this.name) {
-            skinImg = game.getSkinForNick(this.name);
-        }
         if (skinImg) {
             ctx.save();
             ctx.clip();
-            ctx.drawImage(
-                skinImg,
-                this.x - skinSz,
-                this.y - skinSz,
-                skinSz * 2,
-                skinSz * 2
-            );
+            const stripMs = skinStripMsForNick(this.name);
+            drawSkinStripImage(ctx, skinImg, this.x - skinSz, this.y - skinSz, skinSz * 2, skinSz * 2, void 0, stripMs);
             ctx.restore();
         }
 
